@@ -6,9 +6,9 @@ function harness(){
  const profiles=[{id:'vanilla',name:'Minecraft + WGE',heap_mib:512,status:'verified'},{id:'supported-bop',name:'BOP',heap_mib:2048,status:'unverified'}];
  let hook=null;
  const fetch=async(url,options)=>{requests.push({url,body:options?.body});if(hook){const custom=hook(url,options);if(custom)return custom;}
-  let value=url==='biome-palette.json'?{}:url.includes('profiles/list')?{profiles}:url.includes('catalog?')?{resources:url.includes('bop')?'bop-resources':'vanilla-resources',climates:[],biomes:[],world_presets:['minecraft:normal']}:{};
+  let value=url.includes('/api/info')?{protocol:4,targets:[{id:'neoforge-1.21.1',ready:true},{id:'forge-1.20.1',ready:true}]}:url==='biome-palette.json'?{}:url.includes('profiles/list')?{profiles}:url.includes('catalog?')?{resources:url.includes('bop')?'bop-resources':'vanilla-resources',climates:[],biomes:[],world_presets:['minecraft:normal']}:{};
   return {ok:true,json:async()=>value};};
- const window={dispatchEvent:e=>events.push(e.type)},sandbox={window,document:{getElementById:get,createElement:element},fetch,CustomEvent:class{constructor(type){this.type=type}},WgeBiomeColors:{installCatalog(){}},WgeDocument:require('../document-format.js'),setTimeout:fn=>setImmediate(fn),console};
+ const window={dispatchEvent:e=>events.push(e.type)},sandbox={window,document:{getElementById:get,createElement:element},fetch,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail}},WgeBiomeColors:{installCatalog(){}},WgeDocument:require('../document-format.js'),setTimeout:fn=>setImmediate(fn),console};
  vm.runInNewContext(fs.readFileSync(require.resolve('../profiles.js'),'utf8'),sandbox);
  return {state:window.WgeProfiles,get,requests,events,hook:fn=>hook=fn};
 }
@@ -48,4 +48,27 @@ test('alternate world presets do not inherit the normal preset verification stat
  assert.equal(h.get('accuracyProfile').textContent,'Verified modpack');
  h.get('worldPreset').value='example:other';h.get('worldPreset').listeners.change();
  assert.equal(h.get('accuracyProfile').textContent,'Unverified modpack');
+});
+
+test('version selection stays a draft, routes preflight and disables Forge modpack imports',async()=>{
+ const h=harness();await h.state.ready;const before=h.requests.filter(r=>r.url==='/api/session').length;
+ h.get('minecraftVersion').value='forge-1.20.1';h.get('minecraftVersion').listeners.change();await h.state.ready;
+ assert.equal(h.state.target,'forge-1.20.1');assert.equal(h.get('importModpackButton').disabled,true);
+ assert.equal(h.requests.filter(r=>r.url==='/api/session').length,before);assert.ok(h.events.includes('wge:target-selected'));
+ const result=await h.state.validate({...exported(),target:'forge-1.20.1'});assert.equal(result.target,'forge-1.20.1');
+ assert.equal(JSON.parse(h.requests.findLast(r=>r.url==='/api/session').body).target,'forge-1.20.1');
+ await assert.rejects(h.state.validate({...exported(),target:'neoforge-1.21.1'}),/version changed/);
+});
+test('a slow catalog from another version cannot overwrite the latest selection',async()=>{
+ const h=harness();await h.state.ready;let release;
+ h.hook(url=>url.includes('catalog?')&&url.includes('target=forge-1.20.1')?new Promise(resolve=>release=resolve):null);
+ h.get('minecraftVersion').value='forge-1.20.1';h.get('minecraftVersion').listeners.change();const old=h.state.ready;await new Promise(setImmediate);
+ h.get('minecraftVersion').value='neoforge-1.21.1';h.get('minecraftVersion').listeners.change();await h.state.ready;
+ release({ok:true,json:async()=>({resources:'obsolete-forge',climates:[],biomes:[]})});await old;
+ assert.equal(h.state.selection.target,'neoforge-1.21.1');assert.equal(h.state.selection.fingerprint,'vanilla-resources');
+});
+test('legacy project restore selects NeoForge and a newer restore wins pending work',async()=>{
+ const h=harness();await h.state.ready;await h.state.restore(null,'forge-1.20.1');assert.equal(h.state.target,'forge-1.20.1');
+ const old=h.state.restore(null);const latest=h.state.restore(null,'forge-1.20.1');await Promise.all([old,latest]);assert.equal(h.state.target,'forge-1.20.1');
+ await h.state.restore(null);assert.equal(h.state.target,'neoforge-1.21.1');
 });

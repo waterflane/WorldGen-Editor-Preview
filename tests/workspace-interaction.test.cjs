@@ -116,3 +116,12 @@ test('failed Enter application preserves the previous exact preview',async()=>{
  await new Promise(setImmediate);assert.equal(ui.applied.length,1);assert.equal(ui.elements.get('applyEditorButton').disabled,false);
  assert.equal(ui.elements.get('editorStatus').textContent,'Enter a world seed');
 });
+
+test('Enter during pending application queues the latest typed seed before worker refresh',async()=>{
+ const ui=workspace(),seed=ui.elements.get('editorSeed');seed.tagName='INPUT';ui.document.activeElement=seed;
+ seed.value='3';ui.window.listeners.keydown({key:'Enter',target:seed,preventDefault(){}});
+ seed.value='4';ui.window.listeners.keydown({key:'Enter',target:seed,preventDefault(){}});
+ ui.emit({type:'loaded',epoch:0,name:'Test map',seed:'3',editor:{radius:128,roughness:.25},base:{enabled:true,name:'Test map',entries:[]},preserveHistory:true});
+ assert.equal(seed.value,'4');await ui.finishExport(1);
+ const pending=ui.messages.filter(m=>m.type==='export').at(-1);assert.equal(pending.settings.seed,'4');await ui.finishExport(2);assert.equal(ui.applied.at(-1).seed,'4');
+});

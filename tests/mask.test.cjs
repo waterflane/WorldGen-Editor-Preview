@@ -225,3 +225,20 @@ test('ocean temperature opens a new session and never reuses the previous biome 
  }finally{global.fetch=original;}
 });
 
+
+test('version caches stay separate and returning to a version reuses its exact tiles',async()=>{
+ const original=global.fetch;let requests=0;
+ global.fetch=async(url,options)=>{
+  const q=JSON.parse(options.body);
+  if(url==='/api/session')return {ok:true,json:async()=>({session:q.target+':stable',target:q.target,request_base:0})};
+  if(url==='/api/cancel')return {ok:true,json:async()=>({})};
+  requests++;return {ok:true,json:async()=>({palette:[q.target==='forge-1.20.1'?'minecraft:forest':'minecraft:desert'],biomes:Array(q.size*q.size).fill(0),heights:Array(q.size*q.size).fill(70)})};
+ };
+ try{
+  const renderer=create(),base={...message(),source:'biomes',backendAvailable:true};
+  const neo=await renderer.render({...base,target:'neoforge-1.21.1'},()=>true);assert.deepEqual(neo.palette,['minecraft:desert']);
+  const forge=await renderer.render({...base,target:'forge-1.20.1'},()=>true);assert.deepEqual(forge.palette,['minecraft:forest']);const count=requests;
+  const returned=await renderer.render({...base,target:'neoforge-1.21.1'},()=>true);assert.deepEqual(returned.palette,['minecraft:desert']);assert.equal(requests,count);
+  await renderer.render({...base,target:'forge-1.20.1'},()=>true);assert.equal(requests,count);
+ }finally{global.fetch=original;}
+});

@@ -135,3 +135,21 @@ test('open ocean channels move without stealing disconnected islands or outside 
  await m.selectPaint(-812,-513);m.transformPaint(1024,0);assert.ok(m.grid.apply(0,212,-513)>.5);
  const restored=new Model(m.project());assert.deepEqual(restored.preset(),m.preset());
 });
+
+test('Minecraft target is undoable project metadata and leaves generation and preset geometry intact',()=>{
+ const {Model}=require('../editor-model.js');const config={generation_version:4,enabled:true,entries:[{x:20,z:-80,radius:150,coast:{beach_width_blocks:16,shallow_ocean_width_blocks:128}}]};
+ const model=new Model(config,'2'),original=JSON.stringify(model.config);
+ model.applySettings({target:'forge-1.20.1'});assert.equal(model.editor.target,'forge-1.20.1');assert.equal(JSON.stringify(model.config),original);
+ model.history();assert.equal(model.editor.target,'neoforge-1.21.1');model.history(true);assert.equal(model.editor.target,'forge-1.20.1');
+ const project=model.project();assert.equal(project.editor.target,'forge-1.20.1');assert.equal(new Model(project).editor.target,'forge-1.20.1');
+ delete project.editor.target;assert.equal(new Model(project).editor.target,'neoforge-1.21.1');assert.equal(new Model(config,'2','forge-1.20.1').editor.target,'forge-1.20.1');
+ assert.throws(()=>model.applySettings({target:'forge-1.19.2'}),/Unsupported Minecraft/);assert.equal(JSON.stringify(model.config),original);
+});
+
+test('switching a legacy project target preserves generation versions 1 through 4',()=>{
+ for(const generation_version of [1,2,3,4]){
+  const model=new Model({generation_version,entries:[{x:0,z:0,radius:200}]},'2');const original=JSON.stringify(model.preset());
+  model.applySettings({target:'forge-1.20.1'});assert.equal(model.config.generation_version,generation_version);assert.equal(JSON.stringify(model.preset()),original);
+  model.history();assert.equal(model.config.generation_version,generation_version);
+ }
+});
