@@ -99,6 +99,7 @@
       <details class="property-section" id="mapSettings" open>
         <summary>Map settings</summary>
         <div class="settings-fields">
+          <label><span>Minecraft version</span><select id="minecraftVersion"><option value="neoforge-1.21.1">1.21.1 · NeoForge</option><option value="forge-1.20.1">1.20.1 · Forge</option></select></label>
           <label><span>Map name</span><input id="editorName" type="text" value="Untitled Map" maxlength="120" spellcheck="false"></label>
           <label><span>World seed</span><input id="editorSeed" type="text" value="0" spellcheck="false"></label>
           <label><span>Temperature</span><select id="mapTemperature"><option value="standard">Default</option><option value="cold">Cold</option><option value="temperate">Temperate</option><option value="warm">Warm</option><option value="minecraft:mushroom">Mushroom</option></select></label>
@@ -114,7 +115,7 @@
         </div>
       </details>
     </aside>
-    <footer class="statusbar"><p id="editorStatus" role="status">Loading workspace…</p><span class="status-right"><span class="status-light"></span><span id="stateBadge">ready</span><span class="optional-text">Minecraft 1.21.1 · NeoForge</span></span></footer>
+    <footer class="statusbar"><p id="editorStatus" role="status">Loading workspace…</p><span class="status-right"><span class="status-light"></span><span id="stateBadge">ready</span><span id="minecraftVersionStatus" class="optional-text">Minecraft 1.21.1 · NeoForge</span></span></footer>
     <dialog id="sourceDialog"><header class="dialog-header"><div><h2>Advanced source</h2></div><button id="closeSourceButton" aria-label="Close source editor">×</button></header><textarea id="workspaceJsonInput" spellcheck="false" aria-label="Map configuration JSON"></textarea><p id="sourceError" class="hint" role="status"></p><footer><button id="applySourceButton" class="primary">Apply parameters</button></footer></dialog>
     <div hidden aria-hidden="true"><select id="generationProfile"><option value="vanilla">Minecraft + WGE</option></select><button id="applyButton"></button><button id="loadDefaultButton"></button><button id="downloadButton"></button><button id="fitButton"></button><button id="resetButton"></button><button id="clearPaintButton"></button><button id="importPreviewButton"></button><input id="fileInput" type="file"><input id="seedInput"><textarea id="jsonInput"></textarea><span id="paintedLayerNotice"></span><div id="islandList"></div></div>
   </main>

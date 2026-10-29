@@ -106,10 +106,9 @@ function updateModeControls(){
 updateModeControls();
 for (const input of [mapSource,heightMode,reliefToggle]) input.addEventListener("change",()=>{updateModeControls();requestRender();});
 if (location.protocol !== "file:") fetch("/api/info").then(r=>r.json()).then(info=>{
-  backendAvailable=info.protocol===3&&info.minecraft==="1.21.1"
-    &&[1,2,3,4,5].every(version=>info.supported_generation_versions?.includes(version))
-    &&info.capabilities?.includes('painted_map_v1')&&info.capabilities?.includes('profiles_v1')&&info.capabilities?.includes('climate_selections_v1')&&info.capabilities?.includes('ocean_temperature_v1')&&info.capabilities?.includes('island_outline_v1')&&info.capabilities?.includes('coast_profile_v1')&&info.capabilities?.includes('natural_coast_v1');
-  if(!backendAvailable)backendError="Java preview version mismatch: expected protocol 3, generation 1–5, painted maps, ocean temperature rules, island outlines, coast profiles and natural coast rules for Minecraft 1.21.1; prepare the updated runtime";
+  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1'];
+  backendAvailable=info.protocol===4&&info.targets?.some(target=>target.ready&&[1,2,3,4,5].every(version=>target.supported_generation_versions?.includes(version))&&required.every(cap=>target.capabilities?.includes(cap)));
+  if(!backendAvailable)backendError="Java preview version mismatch: prepare the updated protocol 4 launcher and runtime with ocean temperature, coast profiles and natural coast support";
   if(backendAvailable){mapSource.value="biomes";updateModeControls();requestRender();}
 }).catch(()=>{});
 let renderWorker = null;
@@ -297,7 +296,7 @@ function requestRender() {
 }
 
 function render() {
-  const identity=[appliedProfile.id,appliedProfile.fingerprint,appliedProfile.worldPreset,appliedConfigText,appliedSeedText,mapSource.value,heightMode.value,reliefToggle.checked,thresholdToggle.checked].join("\n");
+  const identity=[appliedProfile.target||"neoforge-1.21.1",appliedProfile.id,appliedProfile.fingerprint,appliedProfile.worldPreset,appliedConfigText,appliedSeedText,mapSource.value,heightMode.value,reliefToggle.checked,thresholdToggle.checked].join("\n");
   if(identity!==renderIdentity){renderIdentity=identity;clearRenderedMap();}
   const rect = canvas.getBoundingClientRect();
   const requestedQuality = Number(qualitySelect.value) || 0.65;
@@ -317,7 +316,7 @@ function render() {
     queueWorkerRender({
       id: ++renderSequence,
       configText: appliedConfigText,
-      seedText: appliedSeedText,profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,
+      seedText: appliedSeedText,target:appliedProfile.target||"neoforge-1.21.1",profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,
       view: { ...view },
       width,
       height,
@@ -382,7 +381,7 @@ function handleWorkerMessage(event) {
 
 
 function renderOnMainThread(width,height,cssWidth,cssHeight,quality,exact,samplingQuality=quality,interactive=false) {
-  const message={id:++renderSequence,configText:appliedConfigText,seedText:appliedSeedText,profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,view:{...view},width,height,cssWidth,cssHeight,quality,
+  const message={id:++renderSequence,configText:appliedConfigText,seedText:appliedSeedText,target:appliedProfile.target||"neoforge-1.21.1",profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,view:{...view},width,height,cssWidth,cssHeight,quality,
     exact:true,shores:thresholdToggle.checked,source:mapSource.value,heightMode:heightMode.value,relief:reliefToggle.checked,backendAvailable,backendError,samplingQuality,interactive};
   latestRenderSequence=message.id;
   startRenderTiming(message.id);
@@ -469,7 +468,9 @@ function drawPostRenderOverlays() {
 
 function updateRenderLabels() {
   zoomLabel.textContent = `1 px = ${formatNumber(view.blocksPerPixel)} blocks`;
-  statsLabel.textContent = mapSource.value === "biomes" ? appliedProfile.id==='vanilla'?"Minecraft + WGE":(window.WgeProfiles?.profiles?.find(p=>p.id===appliedProfile.id)?.name||appliedProfile.id)+" + WGE" : "Island mask";
+  const version=appliedProfile.target==='forge-1.20.1'?'1.20.1 · Forge':'1.21.1 · NeoForge';
+  document.getElementById("minecraftVersionStatus").textContent="Minecraft "+version;
+  statsLabel.textContent = mapSource.value === "biomes" ? appliedProfile.id==='vanilla'?"Minecraft "+version+" + WGE":(window.WgeProfiles?.profiles?.find(p=>p.id===appliedProfile.id)?.name||appliedProfile.id)+" + WGE" : "Island mask";
 }
 
 function drawOverlays(width, height) {

@@ -17,7 +17,7 @@
   function create(){
     let key="",config,compiled,session=null,generationVersion=2;
     const client=typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID():String(Math.random());
-    const controllers=new Set(),tiles=new Map(),levels=new Set();
+    const controllers=new Set(),targetCaches=new Map();let tiles=new Map(),levels=new Set();
 
     function remember(id,tile,cache){tile.cache=cache;levels.add(cache.step);tiles.delete(id);tiles.set(id,tile);while(tiles.size>8192)tiles.delete(tiles.keys().next().value);return tile;}
     async function post(path,body,active){
@@ -34,16 +34,19 @@
     async function render(message,active,{preview,onProgress}={}){
       const started=performance.now();
       if(message.biomeColors)WgeBiomeColors.installCatalog(Object.entries(message.biomeColors).map(([id,color])=>({id,color})));
-      const nextKey="profiles3\n"+(message.profile||"vanilla")+"\n"+(message.profileFingerprint||"")+"\n"+(message.worldPreset||"minecraft:normal")+"\n"+message.seedText+"\n"+message.configText;
+      const target=message.target||"neoforge-1.21.1";
+      const nextKey="targets4\n"+target+"\n"+(message.profile||"vanilla")+"\n"+(message.profileFingerprint||"")+"\n"+(message.worldPreset||"minecraft:normal")+"\n"+message.seedText+"\n"+message.configText;
       if(nextKey!==key){
         const document=WgeMask.readDocument(JSON.parse(message.configText)),parsed=document.config,next=WgeMask.parseConfig(parsed,WgeMask.parseSeed(message.seedText));
-        config=parsed;compiled=next;generationVersion=document.generationVersion;key=nextKey;session=null;tiles.clear();levels.clear();
+        config=parsed;compiled=next;generationVersion=document.generationVersion;key=nextKey;session=null;const cached=targetCaches.get(target);
+        tiles=cached?.key===nextKey?cached.tiles:new Map();levels=cached?.key===nextKey?cached.levels:new Set();
+        targetCaches.set(target,{key:nextKey,tiles,levels});while(targetCaches.size>2)targetCaches.delete(targetCaches.keys().next().value);
       }
       const java=message.source==="biomes";
       // A 16x16 sample tile amortizes HTTP/composition while remaining cancellable per sample.
       const size=16;
       if(java&&!message.backendAvailable)throw new Error(message.backendError||"Start the local Java preview and open its URL to view biomes");
-      if(java&&!session){session=await post("/api/session",{seed:message.seedText,config,generation_version:generationVersion,coast_revision:3,profile:message.profile||"vanilla",...(message.profileFingerprint?{expected_resources:message.profileFingerprint}:{}),world_preset:message.worldPreset||"minecraft:normal",client},active);if(!session)return null;}
+      if(java&&!session){session=await post("/api/session",{seed:message.seedText,config,generation_version:generationVersion,coast_revision:3,target,profile:message.profile||"vanilla",...(message.profileFingerprint?{expected_resources:message.profileFingerprint}:{}),world_preset:message.worldPreset||"minecraft:normal",client},active);if(!session)return null;}
       const step=sampleStep(message);
       const includeHeights=!!message.relief&&message.heightMode==="surface";
       const group=(java?session.session:"mask")+":"+message.heightMode+(java&&includeHeights?":heights":"");
@@ -108,7 +111,7 @@
         const x=tx*size*step,z=tz*size*step;
         tile=fromFinerCache(x,z);
         if(!tile&&java){
-          tile=await post("/api/tile",{session:session.session,profile:message.profile||"vanilla",client,request:(session.request_base||0)+message.id,x,z,step,size,height_mode:message.heightMode==="surface"?"surface":"slice",y:Number(message.heightMode)||0,include_heights:includeHeights},active);
+          tile=await post("/api/tile",{session:session.session,target,profile:message.profile||"vanilla",client,request:(session.request_base||0)+message.id,x,z,step,size,height_mode:message.heightMode==="surface"?"surface":"slice",y:Number(message.heightMode)||0,include_heights:includeHeights},active);
           if(!tile)return null;
         }else if(!tile){
           tile={values:new Float64Array(size*size),zones:new Uint8Array(size*size)};
@@ -222,9 +225,9 @@
     function cancel(nextId){
       for(const controller of controllers)controller.abort();controllers.clear();
       if(session)void fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({session:session.session,client,request:(session.request_base||0)+nextId})}).catch(()=>{});
+        body:JSON.stringify({session:session.session,target:session.target||"neoforge-1.21.1",client,request:(session.request_base||0)+nextId})}).catch(()=>{});
     }
-    return {render,cancel,cacheSize:()=>tiles.size};
+    return {render,cancel,cacheSize:()=>[...targetCaches.values()].reduce((sum,c)=>sum+c.tiles.size,0)};
   }
   function maskColor(v){return v<.08?[22,63,104]:v<.30?[38,118,166]:v<.50?[62,139,174]:v<.58?[216,202,142]:v<.82?[115,167,96]:[71,123,79];}
   root.WgeRenderer={create,biomeColor,sampleStep};

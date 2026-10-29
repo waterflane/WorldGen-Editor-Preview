@@ -29,7 +29,7 @@ function paintBounds(){
 }
 function state(){self.postMessage({type:'state',epoch,operation,name:model.config.name,oceanTemperature:model.config.ocean_temperature??'',temperature:model.config.temperature??'standard',revision:model.revision,canUndo:!!model.undoStack.length,canRedo:!!model.redoStack.length,tileCount:model.grid.tiles.size,paintBounds:paintBounds()});}
 async function refresh(selected){
-  const base={...model.config,painted_map:{version:1,step:4,size:64,tiles:[]}};
+  const base=model.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};
   compiled=WgeMask.parseConfig(base,BigInt(model.seed));
   self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,preserveHistory:true,selected,paintBounds:paintBounds()});
   const keys=[...model.grid.tiles.keys()],current=epoch;
@@ -43,8 +43,8 @@ async function drain(){
       if(message.epoch!==epoch){if(message.type==='export')self.postMessage({type:'error',id:message.id,epoch,error:'Export cancelled by a newer action'});continue;}
       if(message.type==='load'){
         if(typeof message.input==='string'&&new TextEncoder().encode(message.input).length>WgeEditorModel.MAX_BYTES)throw new Error('Project exceeds 32 MiB');
-        const next=new WgeEditorModel.Model(typeof message.input==='string'?JSON.parse(message.input):message.input,message.seed);
-        const base={...next.config,painted_map:{version:1,step:4,size:64,tiles:[]}};
+        const next=new WgeEditorModel.Model(typeof message.input==='string'?JSON.parse(message.input):message.input,message.seed,message.target);
+        const base=next.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};
         const prepared=WgeMask.parseConfig(base,BigInt(next.seed));
         model=next;compiled=prepared;operation=0;
         self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,paintBounds:paintBounds()});
@@ -60,6 +60,7 @@ async function drain(){
       else if(message.type==='begin'){operation=message.operation||0;model.begin(message.brush);}
       else if(message.type==='settings')model.settings(message.editor);
       else if(message.type==='name'){model.rename(message.name);await refresh();}
+      else if(message.type==='target'){model.applySettings({target:message.value,profile:message.profile??null});await refresh();}
       else if(message.type==='temperature'){model.applySettings({temperature:message.value});await refresh();}
       else if(message.type==='ocean-temperature'){model.oceanTemperature(message.value);await refresh();}
       else if(message.type==='entry-change'){model.changeEntry(message.index,message.patch);await refresh(message.index);}
@@ -96,7 +97,7 @@ async function drain(){
         if(model.stroke)throw new Error('Finish the stroke before exporting');
         if(message.kind==='apply'){
           if(message.settings){model.applySettings(message.settings);await refresh(message.settings.entry?.index);}
-          self.postMessage({type:'export',id:message.id,epoch,kind:'apply',...WgeDocument.split(model.preset()),seed:model.seed,revision:model.revision});continue;
+          self.postMessage({type:'export',id:message.id,epoch,kind:'apply',target:model.editor.target,...WgeDocument.split(model.preset()),seed:model.seed,revision:model.revision});continue;
         }
         const value=message.kind==='project'?model.project(message.view):model.preset(),text=JSON.stringify(value);
         if(new TextEncoder().encode(text).length>WgeEditorModel.MAX_BYTES)throw new Error('Export exceeds the 32 MiB limit');

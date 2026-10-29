@@ -55,11 +55,12 @@
       if(m.type==='loaded'){
         const preserve=m.preserveHistory;pendingLoad=false;loaded=true;epoch=m.epoch;currentBase=m.base;
         paintedBounds=m.paintBounds;paintSelection=null;
-        $('editorSeed').value=m.seed;$('brushRadius').value=m.editor.radius;$('brushRoughness').value=Math.round(m.editor.roughness*100);updateBrushLabels();
+        if(!preserve||document.activeElement!==$('editorSeed'))$('editorSeed').value=m.seed;$('brushRadius').value=m.editor.radius;$('brushRoughness').value=Math.round(m.editor.roughness*100);updateBrushLabels();
         if(m.name!==undefined)$('editorName').value=m.name;
         $('oceanTemperature').value=m.base.ocean_temperature??'';
         setTemperature($('mapTemperature'),m.base.temperature??'standard');
-        if(!preserve){if(m.editor.profile&&window.WgeProfiles)void WgeProfiles.restore(m.editor.profile).catch(error=>tell(error.message,true));view=m.editor.view||pendingView||view;revision=0;appliedRevision=-1;dirty=pendingDirty;previewDiverged=false;inspectorDirty=false;inspectorEntry=null;}
+        if(window.WgeProfiles&&(!preserve||WgeProfiles.target!==(m.editor.target??'neoforge-1.21.1')))void WgeProfiles.restore(m.editor.profile,m.editor.target).catch(error=>tell(error.message,true));
+        if(!preserve){view=m.editor.view||pendingView||view;revision=0;appliedRevision=-1;dirty=pendingDirty;previewDiverged=false;inspectorDirty=false;inspectorEntry=null;}
         if(m.selected!==undefined)selected=m.selected;
         if(selected>=currentBase.entries.length)selected=currentBase.entries.length-1;
         if(!preserve&&currentBase.entries.length)selected=0;
@@ -122,7 +123,7 @@
   }
   function open(input,seed='0',nextView=view,unsaved=false){
     ensureWorkers();finishGesture(true);clearTimeout(saveTimer);pendingLoad=true;pendingView={...nextView};pendingDirty=unsaved;
-    baseWorker.postMessage({id:++baseId,cancelOnly:true});send('load',{input,seed});tell('Loading project…');
+    baseWorker.postMessage({id:++baseId,cancelOnly:true});send('load',{input,seed,target:window.WgeProfiles?.target??'neoforge-1.21.1'});tell('Loading project…');
   }
   function okayToReplace(){return (!dirty&&!inspectorDirty)||confirm('The current project has not been saved to a file. Replace it?');}
   function switchMode(editor){
@@ -364,19 +365,22 @@
     if(!loaded||pendingLoad||gesture)return Promise.reject(new Error('Finish the current action and wait for the map to load'));
     return new Promise((resolve,reject)=>{const id=++exportId;exports.set(id,{resolve,reject});send('export',{id,kind,view:{...view},...(settings?{settings}:{})});});
   }
+  window.addEventListener('wge:target-selected',event=>{finishGesture();send('target',{value:event.detail.target,profile:event.detail.profile});});
   window.addEventListener('wge:profile-selected',()=>{previewDiverged=true;updateStatus();});
   function download(text,name){const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-  $('saveProjectButton').addEventListener('click',async()=>{try{const result=await exportDocument('project');download(result.text,result.filename);if(result.revision===revision)dirty=false;updateStatus();}catch(error){tell(error.message,true);}});
-  $('exportPresetButton').addEventListener('click',async()=>{try{const result=await exportDocument('preset');download(result.text,result.filename);tell(`Preset exported · Seed ${result.seed}`);}catch(error){tell(error.message,true);}});
+  $('saveProjectButton').addEventListener('click',async()=>{try{if(window.WgeProfiles?.changingTarget)await WgeProfiles.ready;const result=await exportDocument('project');download(result.text,result.filename);if(result.revision===revision)dirty=false;updateStatus();}catch(error){tell(error.message,true);}});
+  $('exportPresetButton').addEventListener('click',async()=>{try{if(window.WgeProfiles?.changingTarget)await WgeProfiles.ready;const result=await exportDocument('preset');download(result.text,result.filename);tell(`Preset exported · Seed ${result.seed}`);}catch(error){tell(error.message,true);}});
+  let queuedApply=null;
   async function inspectCurrent(options={}){
-    if(applying)return;finishGesture();
+    finishGesture();
     const pendingObject=inspectorDirty&&selected>=0;
     if((pendingObject||options.entry)&&!$('shapeForm').reportValidity())return;
-    const settings={seed:$('editorSeed').value,name:$('editorName').value,oceanTemperature:$('oceanTemperature').value,temperature:$('mapTemperature').value,profile:window.WgeProfiles?.selection,
+    const settings=options.settings??{seed:$('editorSeed').value,name:$('editorName').value,oceanTemperature:$('oceanTemperature').value,temperature:$('mapTemperature').value,profile:window.WgeProfiles?.selection,target:window.WgeProfiles?.target??'neoforge-1.21.1',
       ...(options.entry?{entry:options.entry}:pendingObject?{entry:{index:selected,patch:shapePatch()}}:{})};
+    if(applying){queuedApply={settings};return;}
     applying=true;$('applyEditorButton').disabled=true;
-    try{if(window.WgeProfiles?.ready){await WgeProfiles.ready;settings.profile=WgeProfiles.selection;}const result=await exportDocument('apply',settings);if(window.WgeProfiles)result.profile=await WgeProfiles.validate(result);if(result.revision<revision)throw new Error('Map changed; apply again');WgePreview.applyPainted(result,view);appliedRevision=result.revision;previewDiverged=false;inspectorDirty=false;fillInspector();updateStatus();switchMode(false);}catch(error){tell(error.message,true);}
-    finally{applying=false;$('applyEditorButton').disabled=false;}
+    try{if(window.WgeProfiles?.ready){await WgeProfiles.ready;settings.profile=WgeProfiles.selection;settings.target=WgeProfiles.target;}const result=await exportDocument('apply',settings);if(window.WgeProfiles)result.profile=await WgeProfiles.validate(result);if(result.revision<revision)throw new Error('Map changed; apply again');WgePreview.applyPainted(result,view);appliedRevision=result.revision;previewDiverged=false;inspectorDirty=false;fillInspector();updateStatus();switchMode(false);}catch(error){tell(error.message,true);}
+    finally{applying=false;$('applyEditorButton').disabled=false;if(queuedApply){const next=queuedApply;queuedApply=null;void inspectCurrent(next);}}
   }
   $('applyEditorButton').addEventListener('click',inspectCurrent);
   window.addEventListener('keydown',event=>{

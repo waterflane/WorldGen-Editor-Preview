@@ -11,7 +11,7 @@
     return (hash(ix,iz)*(1-s)+hash(ix+1,iz)*s)*(1-t)+(hash(ix,iz+1)*(1-s)+hash(ix+1,iz+1)*s)*t;
   }
   const targetVersion=config=>Math.max(3,config.generation_version||3,climate.modern(config)?5:config.entries?.some(e=>e.coast!==undefined)?4:3);
-  function validate(input,seed='0'){
+  function validate(input,seed='0',defaultTarget='neoforge-1.21.1'){
     const project=input?.format==='wge-map-project';
     if(project&&input.version!==1)throw new Error('Unsupported project version');
     const document=mask.readDocument(project?{config:input.config,generation_version:input.config?.generation_version??3}:input);
@@ -26,14 +26,16 @@
     if(resolved===null)throw new Error('Project requires a concrete seed');
     mask.parseConfig(config,resolved);
     const editor=project?input.editor||{}:{};
+    const target=editor.target??editor.profile?.target??(project?'neoforge-1.21.1':defaultTarget);
+    if(!['neoforge-1.21.1','forge-1.20.1'].includes(target))throw new Error('Unsupported Minecraft version');
     const radius=Number(editor.radius??128),roughness=Number(editor.roughness??.25),view=editor.view;
     if(!Number.isFinite(radius)||radius<8||radius>2048||!Number.isFinite(roughness)||roughness<0||roughness>1)throw new Error('Invalid brush settings');
     if(view&&(![view.x,view.z,view.blocksPerPixel].every(Number.isFinite)||Math.abs(view.x)>BOUND||Math.abs(view.z)>BOUND||view.blocksPerPixel<1||view.blocksPerPixel>96))throw new Error('Invalid project view');
-    return {config,seed:resolved.toString(),editor:{radius,roughness,...(editor.profile?{profile:structuredClone(editor.profile)}:{}),...(view?{view:{...view}}:{})}};
+    return {config,seed:resolved.toString(),editor:{radius,roughness,target,...(editor.profile?{profile:structuredClone(editor.profile)}:{}),...(view?{view:{...view}}:{})}};
   }
   class Model {
-    constructor(input,seed='0'){
-      const parsed=validate(input,seed);Object.assign(this,parsed);
+    constructor(input,seed='0',target='neoforge-1.21.1'){
+      const parsed=validate(input,seed,target);Object.assign(this,parsed);
       this.grid=new Grid(this.config.painted_map);this.undoStack=[];this.redoStack=[];this.historyBytes=0;this.stroke=null;this.revision=0;
     }
     settings({radius,roughness}){
@@ -61,11 +63,14 @@
       if(this.stroke)throw new Error('Finish the current stroke first');
       const next={...config};delete next.painted_map;
       // New coast profiles opt into v4; other edits preserve the document generation version.
-      const parsed=validate({...next,generation_version:targetVersion(next),painted_map:this.grid.toJSON()},seed),before={config:this.config,seed:this.seed,editor:this.editor};
+      const existing={...this.config};delete existing.painted_map;
+      const version=JSON.stringify(next)===JSON.stringify(existing)&&!this.grid.tiles.size?(this.config.generation_version??3):targetVersion(next);
+      const document={...next,generation_version:version};if(version>=3)document.painted_map=this.grid.toJSON();
+      const parsed=validate(document,seed),before={config:this.config,seed:this.seed,editor:this.editor};
       // Keep sparse paint and its undo history out of parameter edits.
       const after={config:{...parsed.config,painted_map:this.config.painted_map},seed:parsed.seed,editor};
-      const withoutPaint=value=>{const copy={...value.config};delete copy.painted_map;return {config:copy,seed:value.seed,editor:value.editor};};
-      const a=JSON.stringify(withoutPaint(before)),b=JSON.stringify(withoutPaint(after));if(a===b)return;
+      const withoutPaint=value=>{const copy={...value.config};delete copy.painted_map;const editor={...value.editor};editor.profile={id:editor.profile?.id??'vanilla',worldPreset:editor.profile?.worldPreset??'minecraft:normal'};return {config:copy,seed:value.seed,editor};};
+      const a=JSON.stringify(withoutPaint(before)),b=JSON.stringify(withoutPaint(after));if(a===b){this.editor=after.editor;return;}
       const bytes=new TextEncoder().encode(a+b).length;if(bytes>MAX_BYTES)throw new Error('Parameter change exceeds the undo memory limit');
       this.config=after.config;this.seed=after.seed;this.editor=after.editor;this.remember({kind:'document',before,after,bytes});this.revision++;
     }
@@ -81,7 +86,8 @@
     changeEntry(index,patch){
       this.configure(this.entryConfig(index,patch));
     }
-    applySettings({seed=this.seed,name=this.config.name,oceanTemperature=this.config.ocean_temperature??'',temperature=this.config.temperature??'standard',profile=this.editor.profile,entry}={}){
+    applySettings({seed=this.seed,name=this.config.name,oceanTemperature=this.config.ocean_temperature??'',temperature=this.config.temperature??'standard',profile=this.editor.profile,target=this.editor.target??'neoforge-1.21.1',entry}={}){
+      if(!['neoforge-1.21.1','forge-1.20.1'].includes(target))throw new Error('Unsupported Minecraft version');
       const resolved=mask.parseSeed(seed);if(resolved===null)throw new Error('Enter a world seed');
       if(!['','temperate','cold','warm'].includes(oceanTemperature))throw new Error('Invalid coastal ocean temperature');
       const next=entry?this.entryConfig(entry.index,entry.patch):{...this.config};
@@ -90,7 +96,8 @@
       if(temperature!==(this.config.temperature??'standard'))next.generation_version=5;
       next.name=name;
       if(oceanTemperature)next.ocean_temperature=oceanTemperature;else delete next.ocean_temperature;
-      this.configure(next,resolved.toString(),{...this.editor,...(profile?{profile:structuredClone(profile)}:{})});
+      const editor={...this.editor,target};if(profile)editor.profile=structuredClone(profile);else delete editor.profile;
+      this.configure(next,resolved.toString(),editor);
     }
     addEntry(type,x=0,z=0){
       if(!['island','ocean','archipelago'].includes(type))throw new Error('Invalid object type');
@@ -253,7 +260,10 @@
       if(item.kind==='document'){Object.assign(this,redo?item.after:item.before);return [...this.grid.tiles.keys()];}
       this.restore(redo?item.after:item.before);return [...item.before.keys()];
     }
-    preset(){return {...this.config,generation_version:targetVersion(this.config),painted_map:this.grid.toJSON()};}
+    preset(){
+      const version=!this.grid.tiles.size&&this.config.generation_version<3?this.config.generation_version:targetVersion(this.config);
+      const result={...this.config,generation_version:version};if(version>=3)result.painted_map=this.grid.toJSON();else delete result.painted_map;return result;
+    }
     project(view){return {format:'wge-map-project',version:1,name:this.config.name,seed:this.seed,config:this.preset(),editor:{...this.editor,view}};}
   }
   root.WgeEditorModel={Model,validate,MAX_BYTES,BOUND};
