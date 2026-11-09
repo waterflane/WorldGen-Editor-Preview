@@ -6,7 +6,7 @@ function harness(){
  const profiles=[{id:'vanilla',name:'Minecraft + WGE',heap_mib:512,status:'verified'},{id:'supported-bop',name:'BOP',heap_mib:2048,status:'unverified'}];
  let hook=null;
  const fetch=async(url,options)=>{requests.push({url,body:options?.body});if(hook){const custom=hook(url,options);if(custom)return custom;}
-  let value=url.includes('/api/info')?{protocol:4,targets:[{id:'neoforge-1.21.1',ready:true},{id:'forge-1.20.1',ready:true}]}:url==='biome-palette.json'?{}:url.includes('profiles/list')?{profiles}:url.includes('catalog?')?{resources:url.includes('bop')?'bop-resources':'vanilla-resources',climates:[],biomes:[],world_presets:['minecraft:normal']}:{};
+  let value=url.includes('/api/info')?{protocol:4,targets:[{id:'neoforge-1.21.1',ready:true,capabilities:['profiles_v1']},{id:'forge-1.20.1',ready:true}]}:url==='biome-palette.json'?{}:url.includes('profiles/list')?{profiles}:url.includes('catalog?')?{resources:url.includes('bop')?'bop-resources':'vanilla-resources',climates:[],biomes:[],world_presets:['minecraft:normal']}:{};
   return {ok:true,json:async()=>value};};
  const window={dispatchEvent:e=>events.push(e.type)},sandbox={window,document:{getElementById:get,createElement:element},fetch,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail}},WgeBiomeColors:{installCatalog(){}},WgeDocument:require('../document-format.js'),setTimeout:fn=>setImmediate(fn),console};
  vm.runInNewContext(fs.readFileSync(require.resolve('../profiles.js'),'utf8'),sandbox);
@@ -71,4 +71,13 @@ test('legacy project restore selects NeoForge and a newer restore wins pending w
  const h=harness();await h.state.ready;await h.state.restore(null,'forge-1.20.1');assert.equal(h.state.target,'forge-1.20.1');
  const old=h.state.restore(null);const latest=h.state.restore(null,'forge-1.20.1');await Promise.all([old,latest]);assert.equal(h.state.target,'forge-1.20.1');
  await h.state.restore(null);assert.equal(h.state.target,'neoforge-1.21.1');
+});
+
+test('Forge profile import is available only when the selected runtime advertises it',async()=>{
+ const h=harness();await h.state.ready;const target=h.state.targets.find(target=>target.id==='forge-1.20.1');target.capabilities=['profiles_v1'];
+ h.get('minecraftVersion').value=target.id;h.get('minecraftVersion').listeners.change();await h.state.ready;
+ assert.equal(h.get('importModpackButton').disabled,false);
+ h.get('generationProfile').value='supported-bop';h.get('generationProfile').listeners.change();await h.state.ready;
+ const selected=await h.state.validate({...exported(),target:target.id});assert.equal(selected.target,target.id);assert.equal(selected.id,'supported-bop');
+ assert.ok(h.requests.some(request=>request.url.includes('catalog?profile=supported-bop')&&request.url.includes('target=forge-1.20.1')));
 });

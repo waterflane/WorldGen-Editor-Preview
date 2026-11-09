@@ -10,11 +10,12 @@
     if(!response.ok)throw new Error(value.error||'Preview request failed');return value;
   }
   function tell(text,error=false){status.textContent=text;status.hidden=!text;status.classList.toggle('error',error);}
+  const supportsMods=()=>!!state.targets.find(target=>target.id===state.target)?.capabilities?.includes('profiles_v1');
   function showAccuracy(){
-    const vanilla=state.selection.id==='vanilla',modded=state.target===DEFAULT,verified=state.catalog?.accuracy==='verified'&&state.selection.worldPreset==='minecraft:normal';
+    const vanilla=state.selection.id==='vanilla',modded=supportsMods(),verified=state.catalog?.accuracy==='verified'&&state.selection.worldPreset==='minecraft:normal';
     $('accuracyProfile').textContent=(vanilla?'Minecraft '+(state.target===FORGE?'1.20.1':'1.21.1')+' + WGE':verified?'Verified modpack':'Unverified modpack');
     $('modpackActions').hidden=vanilla;$('reloadProfileButton').hidden=vanilla;$('useVanillaButton').hidden=vanilla;$('modpackDetails').hidden=vanilla;
-    $('importModpackButton').disabled=!modded;$('importModpackButton').title=modded?'':'Modpack preview is not supported for Minecraft 1.20.1 yet';
+    $('importModpackButton').disabled=!modded;$('importModpackButton').title=modded?'':'The selected runtime does not support modpack preview';
     tell(vanilla?'':verified?'Verified modpack':'Unverified world preset or modpack');
   }
   async function list(target=state.target,serial=sequence){
@@ -33,7 +34,7 @@
     window.dispatchEvent(new CustomEvent('wge:climate-catalog'));window.dispatchEvent(new CustomEvent('wge:profile-selected'));showAccuracy();
   }
   async function prepare(request){
-    if(state.target!==DEFAULT)throw new Error('Modpack preview is not supported for Minecraft 1.20.1');
+    if(!supportsMods())throw new Error('The selected runtime does not support modpack preview');
     const serial=++sequence,target=state.target;job=null;select.disabled=true;version.disabled=true;$('importModpackButton').disabled=true;$('reloadProfileButton').disabled=true;$('cancelProfileButton').hidden=false;
     try{
       tell('Preparing modpack…');const started=await api('profiles/prepare',request,target);job=started.job;
@@ -43,10 +44,10 @@
         tell(result.state.charAt(0).toUpperCase()+result.state.slice(1)+'…');
       }
     }catch(error){tell(error.message,true);select.value=state.selection.id;throw error;}
-    finally{job=null;select.disabled=false;version.disabled=false;$('importModpackButton').disabled=state.target!==DEFAULT;$('reloadProfileButton').disabled=false;$('cancelProfileButton').hidden=true;}
+    finally{job=null;select.disabled=false;version.disabled=false;$('importModpackButton').disabled=!supportsMods();$('reloadProfileButton').disabled=false;$('cancelProfileButton').hidden=true;}
   }
   function renderDetails(profile){const container=$('profileDetails');container.replaceChildren();
-    for(const text of [`Minecraft ${profile.minecraft||'1.21.1'} · NeoForge ${profile.neoforge||'21.1.230'} · WGE ${profile.wge_version||'0.4.0'}`,...(profile.loaded_mods||profile.mods||[]).map(m=>`${m.id||m.file} ${m.version||''}`),...(profile.excluded||[]).map(m=>`${m.id||m.file} — ${m.reason}`)]){const row=document.createElement('div');row.textContent=text;container.append(row);}
+    for(const text of [`Minecraft ${profile.minecraft||(state.target===FORGE?'1.20.1':'1.21.1')} · ${state.target===FORGE?'Forge':'NeoForge'} ${profile.forge||profile.neoforge||(state.target===FORGE?'47.4.20':'21.1.230')} · WGE ${profile.wge_version||'0.4.0'}`,...(profile.loaded_mods||profile.mods||[]).map(m=>`${m.id||m.file} ${m.version||''}`),...(profile.excluded||[]).map(m=>`${m.id||m.file} — ${m.reason}`)]){const row=document.createElement('div');row.textContent=text;container.append(row);}
   }
   async function choose(id){const serial=++sequence,profile=state.profiles.find(p=>p.id===id);
     if(id!=='vanilla'&&['not prepared','outdated'].includes(profile?.status))return prepare({profile:id,heap_mib:Number($('profileHeap').value)});
