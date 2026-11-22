@@ -9,7 +9,7 @@ test('coast widths are strict, versioned and survive project, preset and undo ro
  const m=new Model({entries:[{x:0,z:0,radius:160}]},'2');
  m.changeEntry(0,{coast:coast()});assert.equal(m.preset().generation_version,4);
  assert.deepEqual(new Model(m.project()).preset(),m.preset());
- m.history();assert.equal(m.preset().generation_version,3);m.history(true);assert.equal(m.preset().generation_version,4);
+ m.history();assert.equal(m.preset().generation_version,2);m.history(true);assert.equal(m.preset().generation_version,4);
  const before=m.preset();for(const value of [null,{},coast(-1),coast(.5),coast(4097),coast(16,NaN)]){
   if(value===null)continue;assert.throws(()=>m.changeEntry(0,{coast:value}));assert.deepEqual(m.preset(),before);
  }

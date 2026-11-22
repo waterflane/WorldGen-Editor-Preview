@@ -153,3 +153,20 @@ test('switching a legacy project target preserves generation versions 1 through 
   model.history();assert.equal(model.config.generation_version,generation_version);
  }
 });
+
+test('opening a procedural preset retains its inferred generation through seed edits and export',()=>{
+ const input={entries:[{type:'archipelago',name:'Spawn Archipelago',x:0,z:0,radius:1450,count:24,min_radius:75,max_radius:260,noise:{seed:'spawn_archipelago'}}]};
+ const model=new Model(input,'0','forge-1.20.1');assert.equal(model.config.generation_version,2);
+ model.applySettings({seed:'2926031849780267618'});const preset=model.preset();
+ assert.equal(preset.generation_version,2);assert.equal(preset.painted_map,undefined);assert.equal(model.seed,'2926031849780267618');
+ assert.equal(new Model(model.project()).config.generation_version,2);
+ model.rename('Archipelago test');assert.equal(model.preset().generation_version,2);
+ model.changeEntry(0,{x:8});assert.equal(model.preset().generation_version,2);
+});
+test('world snapshot envelope generation is retained independently of its inner config',()=>{
+ const config={entries:[{x:0,z:0,radius:200}]};
+ for(const generation_version of [1,2,3,4,5]){
+  const model=new Model({generation_version,config},'2926031849780267618');
+  assert.equal(model.config.generation_version,generation_version);assert.equal(model.preset().generation_version,generation_version);
+ }
+});

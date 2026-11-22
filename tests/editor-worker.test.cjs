@@ -129,3 +129,17 @@ test('Apply commits the current seed and object settings atomically and undoes t
   assert.match((await w.next(m=>m.type==='error'&&m.id===84)).error,/seed/);
  }finally{await w.close();}
 });
+
+test('worker retains an inferred Archipelago generation and an exact long seed during Apply',async()=>{
+ const w=worker();try{
+  const config={entries:[{type:'archipelago',name:'Spawn Archipelago',x:0,z:0,radius:1450,count:24,min_radius:75,max_radius:260,noise:{seed:'spawn_archipelago'}}]};
+  w.send({type:'load',input:config,seed:'0',target:'forge-1.20.1'});await w.next(m=>m.type==='state');
+  w.send({type:'export',kind:'apply',id:100,settings:{seed:'2926031849780267618',target:'forge-1.20.1'}});
+  const applied=await w.next(m=>m.type==='export'&&m.id===100),metadata=JSON.parse(applied.metadataText);
+  assert.equal(metadata.generation_version,2);assert.equal(applied.paintText,null);assert.equal(applied.seed,'2926031849780267618');assert.equal(applied.target,'forge-1.20.1');
+  w.send({type:'export',kind:'project',id:101});const project=JSON.parse((await w.next(m=>m.type==='export'&&m.id===101)).text);
+  w.send({type:'load',input:project,seed:'0'});await w.next(m=>m.type==='state'&&m.revision===0);
+  w.send({type:'export',kind:'apply',id:102});const restored=await w.next(m=>m.type==='export'&&m.id===102);
+  assert.equal(restored.seed,applied.seed);assert.equal(restored.metadataText,applied.metadataText);
+ }finally{await w.close();}
+});
