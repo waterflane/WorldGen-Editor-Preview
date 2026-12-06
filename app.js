@@ -106,9 +106,9 @@ function updateModeControls(){
 updateModeControls();
 for (const input of [mapSource,heightMode,reliefToggle]) input.addEventListener("change",()=>{updateModeControls();requestRender();});
 if (location.protocol !== "file:") fetch("/api/info").then(r=>r.json()).then(info=>{
-  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1'];
+  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1','climate_filter_v2'];
   backendAvailable=info.protocol===4&&info.targets?.some(target=>target.ready&&[1,2,3,4,5].every(version=>target.supported_generation_versions?.includes(version))&&required.every(cap=>target.capabilities?.includes(cap)));
-  if(!backendAvailable)backendError="Java preview version mismatch: prepare the updated protocol 4 launcher and runtime with ocean temperature, coast profiles and natural coast support";
+  if(!backendAvailable)backendError="Java preview version mismatch: prepare the updated protocol 4 launcher and runtime with ocean temperature, coast profiles, natural coast and climate filter support";
   if(backendAvailable){mapSource.value="biomes";updateModeControls();requestRender();}
 }).catch(()=>{});
 let renderWorker = null;
