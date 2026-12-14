@@ -181,3 +181,17 @@ test('world snapshot envelope generation is retained independently of its inner 
   assert.equal(model.config.generation_version,generation_version);assert.equal(model.preset().generation_version,generation_version);
  }
 });
+
+test('renaming project updates config, exported documents, filenames, and rejects invalid names',()=>{
+ const {Model}=require('../editor-model.js');
+ const WgeDocument=require('../document-format.js');
+ const model=new Model({name:'Untitled Map',entries:[{x:0,z:0,radius:200}]},'42');
+ model.rename('  Lagoon  ');
+ assert.equal(model.config.name,'Lagoon');
+ assert.equal(model.project().name,'Lagoon');
+ assert.equal(model.preset().name,'Lagoon');
+ assert.equal(WgeDocument.filename(model.config.name,true),'Lagoon.wge.json');
+ assert.equal(WgeDocument.filename(model.config.name,false),'Lagoon.json');
+ assert.throws(()=>model.rename('   '),/Map name must contain/);
+ assert.throws(()=>model.rename('Bad\nName'),/Map name must contain/);
+});

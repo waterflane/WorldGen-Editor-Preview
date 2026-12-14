@@ -283,13 +283,33 @@ details[open]>summary {
   min-width:0
 }
 
-.document-breadcrumb strong {
+.document-breadcrumb .document-title-input {
+  font:inherit;
   font-size:11px;
   font-weight:500;
-  max-width:220px;
-  white-space:nowrap;
+  color:var(--ink);
+  background:transparent;
+  border:1px solid transparent;
+  border-radius:4px;
+  padding:2px 6px;
+  margin:-2px -6px;
+  width:200px;
+  max-width:240px;
+  min-width:80px;
   text-overflow:ellipsis;
   overflow:hidden
+}
+
+.document-breadcrumb .document-title-input:hover {
+  border-color:rgba(255,255,255,0.14);
+  background:rgba(255,255,255,0.04);
+  cursor:text
+}
+
+.document-breadcrumb .document-title-input:focus {
+  border-color:var(--accent,#b98f6a);
+  background:#232528;
+  outline:none
 }
 
 .document-dot {
@@ -957,7 +977,7 @@ dialog>footer {
     padding:5px 7px
   }
 
-  .document-breadcrumb strong {
+  .document-breadcrumb .document-title-input {
     max-width:140px
   }
 
@@ -1008,7 +1028,7 @@ dialog>footer {
     padding:0 7px
   }
 
-  .document-breadcrumb strong {
+  .document-breadcrumb .document-title-input {
     max-width:105px
   }
 
@@ -1136,7 +1156,7 @@ dialog>footer {
     padding:4px 6px
   }
 
-  .document-breadcrumb strong {
+  .document-breadcrumb .document-title-input {
     max-width:90px
   }
 

@@ -41,11 +41,27 @@
     const entry=currentBase?.entries[selected];
     populateShapeTemperature(entry?.type==='ocean'||entry?.type==='outlined_ocean');
   });
+  let committedName='Untitled Map';
+  function syncProjectName(name){
+    const label=(typeof name==='string'&&name.trim())?name.trim():'Untitled Map';
+    committedName=label;
+    if(document.activeElement!==$('editorName'))$('editorName').value=label;
+    if(document.activeElement!==$('documentTitle'))$('documentTitle').value=label;
+    document.title=`${label} — WorldGen Editor`;
+  }
+  function commitProjectName(raw){
+    const next=String(raw??'').trim();
+    if(!next){$('editorName').value=committedName;$('documentTitle').value=committedName;return;}
+    if(next===committedName){$('editorName').value=committedName;$('documentTitle').value=committedName;return;}
+    finishGesture();send('name',{name:next});
+    if(document.activeElement!==$('editorName'))$('editorName').value=next;
+    if(document.activeElement!==$('documentTitle'))$('documentTitle').value=next;
+    document.title=`${next} — WorldGen Editor`;
+  }
   function tell(text,error=false){status.textContent=text;status.title=text;status.classList.toggle('error',error);}
   function updateStatus(){
     const current=revision===appliedRevision&&!inspectorDirty;
     tell(`${dirty?'Unsaved changes':'Ready'} · ${current?'Biomes current':'Biomes pending'}${previewDiverged?' · Preview differs':''}${currentBase?.enabled===false?' · Generation disabled':''}`);
-    $('documentTitle').textContent=$('editorName').value||'Untitled Map';
     $('documentState').textContent=(current?'Applied':'Draft')+(currentBase?.generation_version?' · Gen '+currentBase.generation_version:'');
     $('viewModeLabel').textContent=active?'Map canvas':current?'Applied biomes':'Applied biomes · draft changed';
   }
@@ -58,7 +74,7 @@
     worker.addEventListener('message',({data:m})=>{
       if(m.type==='error'){
         if(m.seed!==undefined)$('editorSeed').value=m.seed;
-        if(m.name!==undefined)$('editorName').value=m.name;
+        if(m.name!==undefined)syncProjectName(m.name);
         if(m.oceanTemperature!==undefined)$('oceanTemperature').value=m.oceanTemperature;
         if(m.temperature!==undefined)setTemperature($('mapTemperature'),m.temperature);
         pendingLoad=false;epoch=m.epoch;tell(m.error,true);
@@ -70,7 +86,7 @@
         const preserve=m.preserveHistory;pendingLoad=false;loaded=true;epoch=m.epoch;currentBase=m.base;
         paintedBounds=m.paintBounds;oceanPaintedBounds=m.oceanPaintBounds||null;paintSelection=null;
         if(!preserve||document.activeElement!==$('editorSeed'))$('editorSeed').value=m.seed;$('brushRadius').value=m.editor.radius;$('brushRoughness').value=Math.round(m.editor.roughness*100);updateBrushLabels();
-        if(m.name!==undefined)$('editorName').value=m.name;
+        if(m.name!==undefined)syncProjectName(m.name);
         $('oceanTemperature').value=m.base.ocean_temperature??'';
         setTemperature($('mapTemperature'),m.base.temperature??'standard');
         if(window.WgeProfiles&&(!preserve||WgeProfiles.target!==(m.editor.target??'neoforge-1.21.1')))void WgeProfiles.restore(m.editor.profile,m.editor.target).catch(error=>tell(error.message,true));
@@ -111,7 +127,7 @@
         draw();
       }
       if(m.type==='state'){
-        if(m.name!==undefined)$('editorName').value=m.name;
+        if(m.name!==undefined)syncProjectName(m.name);
         if(m.oceanTemperature!==undefined)$('oceanTemperature').value=m.oceanTemperature;
         if(m.temperature!==undefined)setTemperature($('mapTemperature'),m.temperature);
         const changed=m.revision!==revision;
@@ -386,7 +402,17 @@
     else open(event.detail.document,event.detail.seed,event.detail.view);
   });
   $('editorSeed').addEventListener('change',()=>{finishGesture();send('seed',{seed:$('editorSeed').value});});
-  $('editorName').addEventListener('change',()=>{finishGesture();send('name',{name:$('editorName').value});});
+  function bindProjectNameInput(input,selectOnFocus=false){
+    if(selectOnFocus)input.addEventListener('focus',()=>input.select());
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Enter'){event.preventDefault();event.stopPropagation();commitProjectName(input.value);input.blur();}
+      else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();input.value=committedName;input.blur();}
+    });
+    input.addEventListener('change',()=>commitProjectName(input.value));
+    input.addEventListener('blur',()=>commitProjectName(input.value));
+  }
+  bindProjectNameInput($('documentTitle'),true);
+  bindProjectNameInput($('editorName'));
   $('mapTemperature').addEventListener('change',()=>{finishGesture();send('temperature',{value:$('mapTemperature').value});});
   $('oceanTemperature').addEventListener('change',()=>{finishGesture();send('ocean-temperature',{value:$('oceanTemperature').value});});
   $('newMapButton').addEventListener('click',()=>{if(okayToReplace()){chooseTool('land');selected=-1;open({enabled:true,generation_version:5,entries:[]},$('editorSeed').value,{x:0,z:0,blocksPerPixel:4});}});
@@ -420,7 +446,8 @@
   window.addEventListener('keydown',event=>{
     const target=event.target||document.activeElement;
     if(event.key==='Enter'&&!event.isComposing&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
-      &&!$('sourceDialog').open&&!/^(TEXTAREA|BUTTON|A|SUMMARY)$/.test(target?.tagName)){
+      &&!$('sourceDialog').open&&!/^(TEXTAREA|BUTTON|A|SUMMARY)$/.test(target?.tagName)
+      &&target?.id!=='documentTitle'&&target?.id!=='editorName'){
       event.preventDefault();
       const form=target?.closest?.('#shapeForm');
       if(form){enterSubmission=true;try{form.requestSubmit();}finally{enterSubmission=false;}}
