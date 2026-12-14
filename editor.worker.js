@@ -23,10 +23,10 @@ function patch(keys){
       }else{
         let land=0;
         if(alpha){
-          const base=alpha===65535?0:WgeMask.sampleMask(model.config,compiled,x,z);
+          const base=alpha===65535?0:WgeMask.sampleRawMask(model.config,compiled,x,z);
           land=base+((p&65535)/65535-base)*alpha/65535;
         }else{
-          land=WgeMask.sampleMask(model.config,compiled,x,z);
+          land=WgeMask.sampleRawMask(model.config,compiled,x,z);
         }
         if(alpha||land>=0.08){
           const value=oalpha>0?land*(1-oalpha):land;
