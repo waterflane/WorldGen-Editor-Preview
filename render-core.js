@@ -81,7 +81,7 @@
           }
         }
       }
-      const inactive=config.enabled===false||(config.entries.length===0&&!config.painted_map);
+      const inactive=config.enabled===false||(config.entries.length===0&&!config.painted_map&&!config.painted_ocean);
       const local=new Map();
       const finerLevels=[...levels].filter(level=>level<step).sort((a,b)=>a-b);
       function fromFinerCache(x,z){
@@ -139,7 +139,7 @@
       const emitted=new Set(),visualTiles=[];
       function colorAt(tile,i){
         if(!java){
-          const value=tile.values[i];let color=inactive?[48,53,60]:({1:[22,63,104],2:[38,118,166],3:[216,202,142],4:maskColor(Math.max(.58,value))}[tile.zones?.[i]]||maskColor(value));
+          const value=tile.values[i];let color=inactive?[48,53,60]:({1:[22,63,104],2:[38,118,166],3:[216,202,142],4:maskColor(Math.max(.58,value)),5:[24,86,128],6:[42,108,158],7:[28,138,156],8:[30,102,136]}[tile.zones?.[i]]||maskColor(value));
           if(!inactive&&message.shores&&(Math.abs(value-.50)<.012||Math.abs(value-.58)<.012))color=color.map(v=>Math.round(v*.55+240*.45));
           return color;
         }

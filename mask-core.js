@@ -26,12 +26,17 @@ const BEACH_END_MASK = 0.56;
 const DEEP_OCEAN_MASK = 0.08;
 const SPATIAL_CELL_SIZE = 512;
 
+function hasOceanFeatures(config) {
+  return Boolean(config?.painted_ocean || config?.entries?.some?.(e => String(e?.type ?? '').toLowerCase() === 'outlined_ocean' || e?.carve_land === false));
+}
+
 function readDocument(input) {
   if(input?.format!==undefined)throw new Error('Unsupported preview document format; open map projects in the map editor');
   if(input?.config){
     const version=input.generation_version===undefined?1:input.generation_version;
     if(!Number.isInteger(version)||version<1||version>5)throw new Error("Unsupported generation_version");
     if(climate.modern(input.config)&&version<5)throw new Error("Extended temperatures require generation_version 5");
+    if(hasOceanFeatures(input.config)&&version<5)throw new Error("Painted oceans and ocean outlines require generation_version 5");
     if(input.config.entries?.some?.(entry=>entry?.coast!==undefined)&&version<4)throw new Error("Custom coasts require generation_version 4");
     if(input.config.painted_map&&version<3)throw new Error("Painted maps require generation_version 3");
     if(input.config.entries?.some?.(entry=>entry?.outline!==undefined)&&version<3)throw new Error('Island outlines require generation_version 3');
@@ -40,9 +45,11 @@ function readDocument(input) {
   }
   const outlines=input?.entries?.some?.(entry=>entry?.outline!==undefined);
   const coasts=input?.entries?.some?.(entry=>entry?.coast!==undefined);
-  const version=input?.generation_version??(climate.inferred(input)?5:coasts?4:input?.painted_map||outlines?3:2);
+  const oceanFeatures=hasOceanFeatures(input);
+  const version=input?.generation_version??(climate.inferred(input)||oceanFeatures?5:coasts?4:input?.painted_map||outlines?3:2);
   if(!Number.isInteger(version)||version<1||version>5)throw new Error("Unsupported generation_version");
   if(climate.modern(input)&&version<5)throw new Error("Extended temperatures require generation_version 5");
+  if(oceanFeatures&&version<5)throw new Error("Painted oceans and ocean outlines require generation_version 5");
   if(coasts&&version<4)throw new Error("Custom coasts require generation_version 4");
   if(input?.painted_map&&version<3)throw new Error("Painted maps require generation_version 3");
   if(outlines&&version<3)throw new Error('Island outlines require generation_version 3');
@@ -67,12 +74,19 @@ function parseConfig(input, seed) {
   const oceanShapes = [];
   const sourceSummaries = [];
   const outlines=[];
-  const paintedMap=input.painted_map==null?null:new PaintedGrid(input.painted_map);let paintedTiles=paintedMap?.tiles.size||0;
+  const oceanOutlines=[];
+  const paintedMap=input.painted_map==null?null:new PaintedGrid(input.painted_map);
+  const paintedOcean=input.painted_ocean==null?null:new PaintedGrid(input.painted_ocean);
+  let paintedTiles=(paintedMap?.tiles.size||0)+(paintedOcean?.tiles.size||0);
+  if(paintedTiles>4096)throw new Error('Combined painted map, painted ocean and outlines exceed 4096 tiles');
 
   input.entries.forEach((entry, index) => {
     const parsed = parseEntry(entry, index, seed);
-    if(parsed.outline){paintedTiles+=parsed.outline.mask.tiles.size;if(paintedTiles>4096)throw new Error('Combined painted map and island outlines exceed 4096 tiles');}
-    if(parsed.outline){outlines.push(parsed);compiledEntries.push(parsed);sourceSummaries.push({...parsed,childCount:0});}
+    if(parsed.outline){paintedTiles+=parsed.outline.mask.tiles.size;if(paintedTiles>4096)throw new Error('Combined painted map, painted ocean and outlines exceed 4096 tiles');}
+    if(parsed.outline){
+      if(parsed.type==='ocean')oceanOutlines.push(parsed);else outlines.push(parsed);
+      compiledEntries.push(parsed);sourceSummaries.push({...parsed,childCount:0});
+    }
     else if (parsed.type === "archipelago") {
       const children = compileArchipelago(parsed, seed);
       compiledEntries.push(...children);
@@ -92,7 +106,9 @@ function parseConfig(input, seed) {
   compiledEntries.oceanGrid = buildSpatialGrid(oceanShapes);
   compiledEntries.sourceSummaries = sourceSummaries;
   compiledEntries.paintedMap=paintedMap;
+  compiledEntries.paintedOcean=paintedOcean;
   compiledEntries.outlines=outlines;
+  compiledEntries.oceanOutlines=oceanOutlines;
   if(sourceSummaries.some(e=>e.coast))compiledEntries.coastField=new CoastField(configPoint=>rawCoastInfo(input,compiledEntries,...configPoint),compiledEntries);
   return compiledEntries;
 }
@@ -108,8 +124,16 @@ function parseEntry(entry, index, seed) {
   const patch=entry.biome_patch_size ?? 512;
   if (!Number.isInteger(patch) || patch<4 || patch>4096) throw new Error(`${path}.biome_patch_size must be between 4 and 4096`);
   const name = stringValue(entry.name, `island_${index + 1}`);
-  const type = parseEntryType(stringValue(entry.type, "island"), path);
-  if((String(entry.type??'island').toLowerCase()==='outlined_island')!==Object.hasOwn(entry,'outline'))throw new Error(`${path}.outline requires type outlined_island with outline data`);
+  const rawType = stringValue(entry.type, "island").toLowerCase();
+  const type = parseEntryType(rawType, path);
+  const outlinedType = rawType === 'outlined_island' || rawType === 'outlined_ocean';
+  if (outlinedType !== Object.hasOwn(entry, 'outline')) throw new Error(`${path}.outline requires type outlined_island or outlined_ocean with outline data`);
+  if (Object.hasOwn(entry, 'carve_land') && type !== 'ocean') throw new Error(`${path}.carve_land is only supported on ocean objects`);
+  if (Object.hasOwn(entry, 'carve_land') && typeof entry.carve_land !== 'boolean') throw new Error(`${path}.carve_land must be boolean`);
+  const carveLand = type === 'ocean' ? (entry.carve_land ?? true) : true;
+  if (type === 'ocean' && !['standard', 'natural', 'temperate', 'cold', 'warm', 'normal', 'hot', 'standart', 'vanilla', 'auto'].includes(temperature)) {
+    throw new Error(`${path}.temperature for ocean objects must be standard, natural, temperate, cold or warm`);
+  }
   const noise = entry.noise && typeof entry.noise === "object" ? entry.noise : {};
   const radius = positiveNumber(entry.radius ?? entry.size, -1, `${path}.radius`);
   const radiusX = positiveNumber(entry.radius_x ?? entry.x_divisor, radius, `${path}.radius_x`);
@@ -151,6 +175,7 @@ function parseEntry(entry, index, seed) {
     temperature,
     excludedBiomes:entry.exclude_biomes||[],
     coast:parseCoast(entry,path,type),
+    carveLand,
     name,
     overlap: Boolean(entry.overlap),
     centerX,
@@ -187,7 +212,7 @@ function parseEntry(entry, index, seed) {
   if (parsed.noise.firstOctave < -20 || parsed.noise.firstOctave > 20 || parsed.noise.scale>1024 || amplitudes.length>16 || !Number.isFinite(amplitudes.reduce((a,b)=>a+b,0)) || parsed.multiplier>100 || parsed.edgeWidth>10 || parsed.count>4096 || parsed.noise.firstOctave+amplitudes.length-1>12 || Math.abs(centerX)>30000000 || Math.abs(centerZ)>30000000 || Math.abs(rotation)>360000 || parsed.maxRadius*Math.max(1,parsed.maxStretch)>60000000 || parsed.maxStretch>100 || parsed.spacing>1000 || (type==="archipelago"&&parsed.minRadius*Math.min(1,parsed.minStretch)<0.001)) throw new Error(`${path}: noise or shape exceeds supported limits`);
   attachBounds(parsed);
   if(Object.hasOwn(entry,'outline')){
-    if(type!=='island'||parsed.overlap)throw new Error(`${path}.outline requires type outlined_island and overlap false`);
+    if((type!=='island'&&type!=='ocean')||parsed.overlap)throw new Error(`${path}.outline requires type outlined_island or outlined_ocean and overlap false`);
     const value=entry.outline;
     if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(`${path}.outline must be an object`);
     const rx=positiveNumber(value.radius_x,-1,`${path}.outline.radius_x`),rz=positiveNumber(value.radius_z,-1,`${path}.outline.radius_z`);
@@ -207,8 +232,9 @@ function parseEntry(entry, index, seed) {
 function parseEntryType(value, path) {
   const type = String(value).toLowerCase();
   if(type==='outlined_island')return 'island';
+  if(type==='outlined_ocean')return 'ocean';
   if (type === "island" || type === "ocean" || type === "archipelago") return type;
-  throw new Error(`${path}.type must be one of island, outlined_island, ocean, archipelago`);
+  throw new Error(`${path}.type must be one of island, outlined_island, ocean, outlined_ocean, archipelago`);
 }
 
 function parseCoast(entry,path,type){
@@ -304,10 +330,62 @@ async function sampleMaskAsync(config,compiled,x,z,details,active,yieldWork){
 }
 function sampleMask(config,compiled,x,z,details){
   if(config.enabled===false)return 0;
-  if(!compiled.coastField)return sampleRawMask(config,compiled,x,z);
-  const raw=rawCoastInfo(config,compiled,x,z),coast=compiled.coastField.sample(x,z,raw);
-  if(details&&coast){const d=coast.distance,c=coast.owner.coast;details.zone=d<0?(-d<=c.shallow_ocean_width_blocks?2:1):d<=c.beach_width_blocks&&c.beach_width_blocks>0?3:4;}
-  return coast?coastValue(coast,raw.value):raw.value;
+  let value;
+  if(!compiled.coastField){
+    value=sampleRawMask(config,compiled,x,z);
+  }else{
+    const raw=rawCoastInfo(config,compiled,x,z),coast=compiled.coastField.sample(x,z,raw);
+    if(details&&coast){const d=coast.distance,c=coast.owner.coast;details.zone=d<0?(-d<=c.shallow_ocean_width_blocks?2:1):d<=c.beach_width_blocks&&c.beach_width_blocks>0?3:4;}
+    value=coast?coastValue(coast,raw.value):raw.value;
+  }
+  if(details&&value<FULL_OCEAN_MASK&&details.zone!==2){
+    const ocean=oceanOwnerAt(compiled,x,z);
+    if(ocean){
+      const t=(ocean.temperature||'standard').toLowerCase();
+      details.zone=t==='cold'?6:t==='warm'?7:t==='natural'?8:5;
+    }
+  }
+  return value;
+}
+function oceanOwnerAt(compiled,blockX,blockZ){
+  let strongest=0,oceanSource=null;
+  for(const oceanShape of shapesNear(compiled,'ocean',blockX,blockZ)){
+    if(!containsPoint(oceanShape,blockX,blockZ))continue;
+    const v=sampleIsland(oceanShape,blockX,blockZ);
+    if(v>=0.5&&v>strongest){strongest=v;oceanSource=oceanShape;}
+  }
+  if(compiled.oceanOutlines?.length){
+    const ix=Math.floor(blockX/4),iz=Math.floor(blockZ/4),fx=blockX/4-ix,fz=blockZ/4-iz;
+    let bestScore=0,outlineSource=null;
+    for(let dz=0;dz<2;dz++)for(let dx=0;dx<2;dx++){
+      const bx=(ix+dx)*4,bz=(iz+dz)*4;let nodeSource=null,nodeAlpha=0;
+      for(const shape of compiled.oceanOutlines){
+        const px=bx-shape.centerX,pz=bz-shape.centerZ;if(Math.abs(px)>shape.outlineExtentX||Math.abs(pz)>shape.outlineExtentZ)continue;
+        const f=shape.outline.mask.field((px*shape.cos-pz*shape.sin)*shape.outlineScaleX,(px*shape.sin+pz*shape.cos)*shape.outlineScaleZ);
+        if(f.alpha>=0.5){nodeSource=shape;nodeAlpha=f.alpha;}
+      }
+      const weight=(dx?fx:1-fx)*(dz?fz:1-fz);
+      if(nodeSource&&weight*nodeAlpha>bestScore){bestScore=weight*nodeAlpha;outlineSource=nodeSource;}
+    }
+    if(outlineSource)oceanSource=outlineSource;
+  }
+  return oceanSource;
+}
+function sampleOceanCarveAlpha(compiled,x,z){
+  if(!compiled.paintedOcean&&!compiled.oceanOutlines?.length)return 0;
+  const ix=Math.floor(x/4),iz=Math.floor(z/4),fx=x/4-ix,fz=z/4-iz;let result=0;
+  for(let dz=0;dz<2;dz++)for(let dx=0;dx<2;dx++){
+    const bx=(ix+dx)*4,bz=(iz+dz)*4;let alpha=0;
+    if(compiled.oceanOutlines?.length)for(const shape of compiled.oceanOutlines){
+      if(!shape.carveLand)continue;
+      const px=bx-shape.centerX,pz=bz-shape.centerZ;if(Math.abs(px)>shape.outlineExtentX||Math.abs(pz)>shape.outlineExtentZ)continue;
+      const f=shape.outline.mask.field((px*shape.cos-pz*shape.sin)*shape.outlineScaleX,(px*shape.sin+pz*shape.cos)*shape.outlineScaleZ);
+      if(f.alpha>0)alpha=f.alpha+alpha*(1-f.alpha);
+    }
+    if(compiled.paintedOcean){const a=(compiled.paintedOcean.node(ix+dx,iz+dz)>>>16)/65535;alpha=a+alpha*(1-a);}
+    result+=(dx?fx:1-fx)*(dz?fz:1-fz)*alpha;
+  }
+  return clamp(result,0,1);
 }
 function sampleRawMask(config, compiled, blockX, blockZ) {
   if (config.enabled === false) return 0;
@@ -321,16 +399,18 @@ function sampleRawMask(config, compiled, blockX, blockZ) {
     else union = Math.max(union, value);
   }
   const land = Math.max(union, additive);
-  if (land <= 0) {
-    return applyOverlays(0,compiled,blockX,blockZ);
+  let base = land;
+  if (land > 0) {
+    let carveOcean = 0;
+    for (const oceanShape of shapesNear(compiled, "ocean", blockX, blockZ)) {
+      if (!oceanShape.carveLand || !containsPoint(oceanShape, blockX, blockZ)) continue;
+      carveOcean = Math.max(carveOcean, sampleIsland(oceanShape, blockX, blockZ));
+    }
+    base = clamp(Math.min(land, 1 - carveOcean), 0, 1);
   }
-  let ocean = 0;
-  for (const oceanShape of shapesNear(compiled, "ocean", blockX, blockZ)) {
-    if (!containsPoint(oceanShape, blockX, blockZ)) continue;
-    ocean = Math.max(ocean, sampleIsland(oceanShape, blockX, blockZ));
-  }
-  const base=clamp(Math.min(land, 1 - ocean), 0, 1);
-  return applyOverlays(base,compiled,blockX,blockZ);
+  const landValue = applyOverlays(base, compiled, blockX, blockZ);
+  const carveAlpha = sampleOceanCarveAlpha(compiled, blockX, blockZ);
+  return carveAlpha > 0 ? clamp(landValue * (1 - carveAlpha), 0, 1) : landValue;
 }
 
 function applyOverlays(base,compiled,x,z){

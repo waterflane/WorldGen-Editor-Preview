@@ -496,6 +496,10 @@ details[open]>summary {
   gap:8px
 }
 
+.paint-layer+.paint-layer {
+  margin-top:0;
+}
+
 .paint-layer svg {
   color:#7fa1b6
 }

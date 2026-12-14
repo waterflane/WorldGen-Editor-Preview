@@ -8,31 +8,47 @@ self.onmessage=event=>{
 };
 function patch(keys){
   const tiles=[];
+  const maskColor=v=>v<.08?[22,63,104]:v<.30?[38,118,166]:v<.50?[62,139,174]:v<.58?[216,202,142]:v<.82?[115,167,96]:[71,123,79];
   for(const key of keys){
-    const data=model.grid.tiles.get(key),[tx,tz]=key.split(':').map(Number),buffer=new Uint8ClampedArray(64*64*4);
-    if(data)for(let i=0;i<data.length;i++){
-      const p=data[i],alpha=p>>>16;if(!alpha)continue;
-      const x=(tx*64+i%64)*4,z=(tz*64+Math.floor(i/64))*4;
-      const base=alpha===65535?0:WgeMask.sampleMask(model.config,compiled,x,z);
-      const value=base+((p&65535)/65535-base)*alpha/65535;
-      const color=value<.08?[22,63,104]:value<.30?[38,118,166]:value<.50?[62,139,174]:value<.58?[216,202,142]:value<.82?[115,167,96]:[71,123,79];
-      buffer.set(color,i*4);buffer[i*4+3]=255;
+    const data=model.grid.tiles.get(key),odata=model.oceanGrid.tiles.get(key),[tx,tz]=key.split(':').map(Number),buffer=new Uint8ClampedArray(64*64*4);
+    if(data||odata)for(let i=0;i<4096;i++){
+      const p=data?data[i]:0,alpha=p>>>16,op=odata?odata[i]:0,oalpha=(op>>>16)/65535;
+      if(!alpha&&oalpha<0.5)continue;
+      const gx=tx*64+i%64,gz=tz*64+Math.floor(i/64),x=gx*4,z=gz*4;
+      let land=0;
+      if(alpha){
+        const base=alpha===65535?0:WgeMask.sampleMask(model.config,compiled,x,z);
+        land=base+((p&65535)/65535-base)*alpha/65535;
+      }else{
+        land=WgeMask.sampleMask(model.config,compiled,x,z);
+      }
+      const value=oalpha>0?land*(1-oalpha):land;
+      let color=null,outAlpha=0;
+      if(oalpha>=0.5){
+        const edge=(model.oceanGrid.node(gx-1,gz)>>>16)<32768||(model.oceanGrid.node(gx+1,gz)>>>16)<32768||(model.oceanGrid.node(gx,gz-1)>>>16)<32768||(model.oceanGrid.node(gx,gz+1)>>>16)<32768;
+        color=edge?[102,212,232]:[32,146,174];
+        outAlpha=edge?210:155;
+      }else if(alpha){
+        color=maskColor(value);
+        outAlpha=255;
+      }
+      if(color){buffer.set(color,i*4);buffer[i*4+3]=outAlpha;}
     }
     tiles.push({x:tx*256,z:tz*256,step:4,size:64,buffer:buffer.buffer});
   }
   if(tiles.length)self.postMessage({type:'patch',epoch,operation,tiles},tiles.map(t=>t.buffer));
 }
-function paintBounds(){
-  if(!model.grid.tiles.size)return null;let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
-  for(const key of model.grid.tiles.keys()){const [x,z]=key.split(':').map(Number);minX=Math.min(minX,x*256);minZ=Math.min(minZ,z*256);maxX=Math.max(maxX,(x+1)*256);maxZ=Math.max(maxZ,(z+1)*256);}
+function boundsFor(grid){
+  if(!grid.tiles.size)return null;let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+  for(const key of grid.tiles.keys()){const [x,z]=key.split(':').map(Number);minX=Math.min(minX,x*256);minZ=Math.min(minZ,z*256);maxX=Math.max(maxX,(x+1)*256);maxZ=Math.max(maxZ,(z+1)*256);}
   return {minX,minZ,maxX,maxZ};
 }
-function state(){self.postMessage({type:'state',epoch,operation,name:model.config.name,oceanTemperature:model.config.ocean_temperature??'',temperature:model.config.temperature??'standard',revision:model.revision,canUndo:!!model.undoStack.length,canRedo:!!model.redoStack.length,tileCount:model.grid.tiles.size,paintBounds:paintBounds()});}
+function state(){self.postMessage({type:'state',epoch,operation,name:model.config.name,oceanTemperature:model.config.ocean_temperature??'',temperature:model.config.temperature??'standard',revision:model.revision,canUndo:!!model.undoStack.length,canRedo:!!model.redoStack.length,tileCount:model.grid.tiles.size,oceanTileCount:model.oceanGrid.tiles.size,paintBounds:boundsFor(model.grid),oceanPaintBounds:boundsFor(model.oceanGrid)});}
 async function refresh(selected){
-  const base=model.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};
+  const base=model.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};delete base.painted_ocean;
   compiled=WgeMask.parseConfig(base,BigInt(model.seed));
-  self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,preserveHistory:true,selected,paintBounds:paintBounds()});
-  const keys=[...model.grid.tiles.keys()],current=epoch;
+  self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,preserveHistory:true,selected,paintBounds:boundsFor(model.grid),oceanPaintBounds:boundsFor(model.oceanGrid)});
+  const keys=[...new Set([...model.grid.tiles.keys(),...model.oceanGrid.tiles.keys()])],current=epoch;
   for(let i=0;i<keys.length;i+=4){patch(keys.slice(i,i+4));await new Promise(resolve=>setTimeout(resolve,0));if(current!==epoch)return;}
   state();
 }
@@ -44,11 +60,11 @@ async function drain(){
       if(message.type==='load'){
         if(typeof message.input==='string'&&new TextEncoder().encode(message.input).length>WgeEditorModel.MAX_BYTES)throw new Error('Project exceeds 32 MiB');
         const next=new WgeEditorModel.Model(typeof message.input==='string'?JSON.parse(message.input):message.input,message.seed,message.target);
-        const base=next.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};
+        const base=next.preset();if(base.generation_version>=3)base.painted_map={version:1,step:4,size:64,tiles:[]};delete base.painted_ocean;
         const prepared=WgeMask.parseConfig(base,BigInt(next.seed));
         model=next;compiled=prepared;operation=0;
-        self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,paintBounds:paintBounds()});
-        const keys=[...model.grid.tiles.keys()];
+        self.postMessage({type:'loaded',epoch,name:model.config.name,seed:model.seed,editor:model.editor,base,paintBounds:boundsFor(model.grid),oceanPaintBounds:boundsFor(model.oceanGrid)});
+        const keys=[...new Set([...model.grid.tiles.keys(),...model.oceanGrid.tiles.keys()])];
         for(let i=0;i<keys.length;i+=4){patch(keys.slice(i,i+4));await new Promise(resolve=>setTimeout(resolve,0));if(message.epoch!==epoch)break;}
         state();
       }else if(!model)throw new Error('Open a map first');
@@ -83,7 +99,7 @@ async function drain(){
       }
       else if(message.type==='configure'){
         if(typeof message.text!=='string'||new TextEncoder().encode(message.text).length>WgeEditorModel.MAX_BYTES)throw new Error('Configuration exceeds 32 MiB');
-        const value=JSON.parse(message.text);if(value.painted_map||value.config||value.format)throw new Error('Use Open to import complete projects or painted presets');
+        const value=JSON.parse(message.text);if(value.painted_map||value.painted_ocean||value.config||value.format)throw new Error('Use Open to import complete projects or painted presets');
         model.configure(value);await refresh();
       }
       else if(message.type==='points'){for(const point of message.points){if(message.epoch!==epoch)break;await model.point(point.x,point.z,patch,()=>message.epoch===epoch);}}

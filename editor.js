@@ -4,7 +4,7 @@
   const controls=$('editorControls'),status=$('editorStatus'),hud=$('editorHud'),cursor=$('brushCursor');
   let active=false,worker=null,baseWorker=null,loaded=false,pendingLoad=false,epoch=0,baseId=0,exportId=0,revision=0,appliedRevision=0;
   let dirty=false,space=false,gesture=null,tool='select',view={x:0,z:0,blocksPerPixel:8},currentBase=null,selected=-1;
-  let initialFrame=true,sourcePending=false,paintedBounds=null,paintSelection=null,paintPick=0,pickContext=null,pickRelease=null,applying=false,converting=false;
+  let initialFrame=true,sourcePending=false,paintedBounds=null,oceanPaintedBounds=null,paintSelection=null,paintPick=0,pickContext=null,pickRelease=null,applying=false,converting=false;
   let pendingView=null;
   let pendingDirty=false;
   let previewDiverged=false;
@@ -18,14 +18,28 @@
     if(![...select.options].some(o=>o.value===value)){const option=document.createElement('option');option.value=value;option.textContent=value+' (unavailable)';select.append(option);}
     select.value=value;
   }
-  window.addEventListener('wge:climate-catalog',()=>{
-    for(const id of ['mapTemperature','shapeTemperature']){
-      const select=$(id),value=select.value;select.replaceChildren();
-      const choices=window.WgeProfiles?.catalog?.climates||WgeClimate.choices.filter(c=>c.source==='Minecraft');let group=null,source=null;
-      for(const choice of choices){if(choice.source!==source){source=choice.source;group=document.createElement('optgroup');group.label=source;select.append(group);}
-        const option=document.createElement('option');option.value=choice.id;option.textContent=choice.id==='standard'&&id==='shapeTemperature'?'Inherit map':choice.name;group.append(option);}
-      setTemperature(select,value||'standard');
+  function populateShapeTemperature(isOcean){
+    const select=$('shapeTemperature'),value=select.value;select.replaceChildren();
+    if(isOcean){
+      for(const [id,label]of [['standard','Default (outer ocean)'],['natural','Natural'],['temperate','Temperate'],['cold','Cold'],['warm','Warm']]){
+        const option=document.createElement('option');option.value=id;option.textContent=label;select.append(option);
+      }
+      setTemperature(select,value||'standard');return;
     }
+    const choices=window.WgeProfiles?.catalog?.climates||(typeof WgeClimate!=='undefined'?WgeClimate.choices.filter(c=>c.source==='Minecraft'):[['standard','Inherit map'],['natural','Natural'],['minecraft:mushroom','Mushroom'],['temperate','Temperate'],['cold','Cold'],['warm','Warm']].map(([id,name])=>({id,name,source:'Minecraft'})));
+    let group=null,source=null;
+    for(const choice of choices){if(choice.source!==source){source=choice.source;group=document.createElement('optgroup');group.label=source;select.append(group);}
+      const option=document.createElement('option');option.value=choice.id;option.textContent=choice.id==='standard'?'Inherit map':choice.name;group.append(option);}
+    setTemperature(select,value||'standard');
+  }
+  window.addEventListener('wge:climate-catalog',()=>{
+    const select=$('mapTemperature'),value=select.value;select.replaceChildren();
+    const choices=window.WgeProfiles?.catalog?.climates||WgeClimate.choices.filter(c=>c.source==='Minecraft');let group=null,source=null;
+    for(const choice of choices){if(choice.source!==source){source=choice.source;group=document.createElement('optgroup');group.label=source;select.append(group);}
+      const option=document.createElement('option');option.value=choice.id;option.textContent=choice.name;group.append(option);}
+    setTemperature(select,value||'standard');
+    const entry=currentBase?.entries[selected];
+    populateShapeTemperature(entry?.type==='ocean'||entry?.type==='outlined_ocean');
   });
   function tell(text,error=false){status.textContent=text;status.title=text;status.classList.toggle('error',error);}
   function updateStatus(){
@@ -54,7 +68,7 @@
       }
       if(m.type==='loaded'){
         const preserve=m.preserveHistory;pendingLoad=false;loaded=true;epoch=m.epoch;currentBase=m.base;
-        paintedBounds=m.paintBounds;paintSelection=null;
+        paintedBounds=m.paintBounds;oceanPaintedBounds=m.oceanPaintBounds||null;paintSelection=null;
         if(!preserve||document.activeElement!==$('editorSeed'))$('editorSeed').value=m.seed;$('brushRadius').value=m.editor.radius;$('brushRoughness').value=Math.round(m.editor.roughness*100);updateBrushLabels();
         if(m.name!==undefined)$('editorName').value=m.name;
         $('oceanTemperature').value=m.base.ocean_temperature??'';
@@ -106,8 +120,9 @@
         $('undoBrush').disabled=!m.canUndo;$('redoBrush').disabled=!m.canRedo;
         canvas.dataset.revision=String(revision);canvas.dataset.paintedTiles=String(m.tileCount);
         $('paintTileCount').textContent=m.tileCount?`${m.tileCount} painted tiles`:'Empty layer';
-        paintedBounds=m.paintBounds;
-        $('objectCount').textContent=String((currentBase?.entries.length||0)+(paintedBounds?1:0));
+        $('oceanPaintTileCount').textContent=m.oceanTileCount?`${m.oceanTileCount} painted tiles`:'Empty layer';
+        paintedBounds=m.paintBounds;oceanPaintedBounds=m.oceanPaintBounds||null;
+        $('objectCount').textContent=String((currentBase?.entries.length||0)+(paintedBounds?1:0)+(oceanPaintedBounds?1:0));
         if(measurement&&measurement.operation===m.operation&&!measurement.done){completePaintPending=true;draw();}
         updateStatus();if(changed)scheduleSave();
       }
@@ -184,7 +199,11 @@
   }
   function frameAll(){
     if(!active){view={...WgePreview.snapshot().view};switchMode(true);}
-    let bounds=paintedBounds?{...paintedBounds}:null;
+    let bounds=null;
+    for(const b of [paintedBounds,oceanPaintedBounds])if(b){
+      if(!bounds)bounds={...b};
+      else{bounds.minX=Math.min(bounds.minX,b.minX);bounds.maxX=Math.max(bounds.maxX,b.maxX);bounds.minZ=Math.min(bounds.minZ,b.minZ);bounds.maxZ=Math.max(bounds.maxZ,b.maxZ);}
+    }
     for(const entry of currentBase?.entries||[]){const g=entryGeometry(entry),r=Math.max(g.rx,g.rz)*1.4+(entry.coast?entry.coast.shallow_ocean_width_blocks+64:0);
       if(!bounds)bounds={minX:g.x-r,maxX:g.x+r,minZ:g.z-r,maxZ:g.z+r};
       else{bounds.minX=Math.min(bounds.minX,g.x-r);bounds.maxX=Math.max(bounds.maxX,g.x+r);bounds.minZ=Math.min(bounds.minZ,g.z-r);bounds.maxZ=Math.max(bounds.maxZ,g.z+r);}}
@@ -196,30 +215,42 @@
     selected=index;paintSelection=null;renderScene();fillInspector();draw();
   }
   function renderScene(){
-    const list=$('sceneObjects');list.replaceChildren();$('objectCount').textContent=String((currentBase?.entries.length||0)+(paintedBounds?1:0));
+    const list=$('sceneObjects');list.replaceChildren();$('objectCount').textContent=String((currentBase?.entries.length||0)+(paintedBounds?1:0)+(oceanPaintedBounds?1:0));
     for(const [index,entry]of (currentBase?.entries||[]).entries()){
       const button=document.createElement('button');button.className='scene-object';button.type='button';button.setAttribute('aria-pressed',String(index===selected));
-      const symbol=document.createElement('span');symbol.className='object-symbol';symbol.textContent=entry.type==='ocean'?'≈':entry.type==='archipelago'?'⠿':'◇';
+      const isOcean=entry.type==='ocean'||entry.type==='outlined_ocean';
+      const symbol=document.createElement('span');symbol.className='object-symbol';symbol.textContent=isOcean?'≈':entry.type==='archipelago'?'⠿':'◇';
       const text=document.createElement('span');text.className='object-text';const name=document.createElement('strong');name.textContent=entry.name||`Island ${index+1}`;
-      const meta=document.createElement('small'),g=entryGeometry(entry);meta.textContent=`${Math.round(g.x)}, ${Math.round(g.z)} · ${entry.outline?'outline island':entry.type||'island'}`;text.append(name,meta);
+      const meta=document.createElement('small'),g=entryGeometry(entry);meta.textContent=`${Math.round(g.x)}, ${Math.round(g.z)} · ${entry.outline?(isOcean?'outline ocean':'outline island'):entry.type||'island'}`;text.append(name,meta);
       const kind=document.createElement('span');kind.className='object-type';kind.textContent=entry.outline?'OUTLINE':entry.type==='archipelago'?'GROUP':'SHAPE';button.append(symbol,text,kind);
       button.addEventListener('click',()=>{chooseTool('select');selectObject(index);});button.addEventListener('dblclick',()=>{const g=entryGeometry(entry);view={x:g.x,z:g.z,blocksPerPixel:Math.max(1,Math.min(96,(Math.max(g.rx,g.rz)*3+2*(entry.coast?.shallow_ocean_width_blocks||0))/Math.max(1,Math.min(canvas.clientWidth,canvas.clientHeight))))};renderBase();draw();});list.append(button);
     }
   }
   function fillInspector(){
-    const brush=['land','ocean'].includes(tool),entry=currentBase?.entries[selected];
+    const brush=['land','ocean'].includes(tool),entry=currentBase?.entries[selected],isOcean=entry?.type==='ocean'||entry?.type==='outlined_ocean';
     $('brushProperties').hidden=!brush;$('brushKindLabel').textContent=tool.toUpperCase();$('objectProperties').hidden=brush||!entry;$('noSelection').hidden=brush||!!entry||!!paintSelection;
     $('paintProperties').hidden=brush||!paintSelection;
-    $('paintLayerButton').setAttribute('aria-pressed',String(brush||!!paintSelection));
-    $('selectionKind').textContent=brush?'BRUSH':paintSelection?'PAINTED':entry?.outline?'OUTLINE':entry?(entry.type||'island').toUpperCase():'MAP';
-    if(paintSelection){const b=paintSelection.bounds;for(const [id,value]of Object.entries({paintCenterX:paintSelection.x,paintCenterZ:paintSelection.z,paintWidth:b.maxX-b.minX,paintDepth:b.maxZ-b.minZ}))$(id).value=value;}
+    $('paintLayerButton').setAttribute('aria-pressed',String(tool==='land'||paintSelection?.layer==='land'));
+    $('oceanPaintLayerButton').setAttribute('aria-pressed',String(tool==='ocean'||paintSelection?.layer==='ocean'));
+    $('selectionKind').textContent=brush?'BRUSH':paintSelection?(paintSelection.layer==='ocean'?'PAINTED OCEAN':'PAINTED'):entry?.outline?'OUTLINE':entry?(entry.type||'island').toUpperCase():'MAP';
+    if(paintSelection){
+      const oceanPaint=paintSelection.layer==='ocean';
+      $('paintHeading').textContent=oceanPaint?'Painted ocean':'Painted island';
+      $('convertPaintButton').textContent=oceanPaint?'Convert to ocean':'Convert to island';
+      $('deletePaintButton').textContent=oceanPaint?'Remove painted ocean':'Remove painted island';
+      const b=paintSelection.bounds;for(const [id,value]of Object.entries({paintCenterX:paintSelection.x,paintCenterZ:paintSelection.z,paintWidth:b.maxX-b.minX,paintDepth:b.maxZ-b.minZ}))$(id).value=value;
+    }
     if(!entry){inspectorDirty=false;inspectorEntry=null;return;}
     const identity=selected+':'+JSON.stringify(entry);
     if(inspectorDirty&&inspectorEntry===identity)return;
     inspectorDirty=false;inspectorEntry=identity;
     $('shapeCoastProperties').hidden=!!entry.outline;$('shapeNoiseProperties').hidden=!!entry.outline;
-    $('objectHeading').textContent=entry.name||'Island';
+    $('objectHeading').textContent=entry.name||(isOcean?'Ocean':'Island');
     $('objectGeometryKind').textContent=entry.outline?'CUSTOM CONTOUR':'PARAMETRIC';
+    $('climateHeading').textContent=isOcean?'Ocean climate':'Island climate';
+    $('oceanCarveProperties').hidden=!isOcean;
+    $('shapeCarveLand').checked=entry.carve_land??true;
+    populateShapeTemperature(isOcean);
     const g=entryGeometry(entry),radius=Math.max(g.rx,g.rz),noise=entry.noise||{};
     const values={shapeName:entry.name||`Island ${selected+1}`,shapeX:g.x,shapeZ:g.z,shapeRadiusX:entry.radius_x??entry.x_divisor??entry.radius??entry.size,shapeRadiusZ:entry.radius_z??entry.z_divisor??entry.radius??entry.size,
       shapeStretchX:entry.stretch_x??1,shapeStretchZ:entry.stretch_z??1,shapeRotation:g.rotation,shapePower:entry.shape_power??2,shapeMultiplier:entry.multiplier??entry.size_multiplier??1,
@@ -230,7 +261,7 @@
     $('shapeOverlap').checked=!!entry.overlap;let temperature=(entry.temperature??entry.climate??'standard').toLowerCase();
     setTemperature($('shapeTemperature'),({normal:'temperate',hot:'warm'})[temperature]||temperature);
     $('archipelagoProperties').hidden=entry.type!=='archipelago';
-    $('customCoastProperties').hidden=entry.type==='ocean';$('customCoast').checked=!!entry.coast;
+    $('customCoastProperties').hidden=isOcean;$('customCoast').checked=!!entry.coast;
     $('beachWidth').value=$('beachWidthSlider').value=entry.coast?.beach_width_blocks??16;
     $('oceanWidth').value=$('oceanWidthSlider').value=entry.coast?.shallow_ocean_width_blocks??128;updateCoastControls();
   }
@@ -260,7 +291,8 @@
     gesture={id:event.pointerId,pan:event.button===1||space||tool==='pan',x:event.clientX,y:event.clientY,view:{...view}};canvas.setPointerCapture(event.pointerId);
     if(!gesture.pan&&tool==='select'){
       const point=world(event),fallback=hitObject(point);
-      if(paintedBounds&&point.x>=paintedBounds.minX&&point.x<=paintedBounds.maxX&&point.z>=paintedBounds.minZ&&point.z<=paintedBounds.maxZ){
+      const inPaint=(b)=>b&&point.x>=b.minX&&point.x<=b.maxX&&point.z>=b.minZ&&point.z<=b.maxZ;
+      if(inPaint(paintedBounds)||inPaint(oceanPaintedBounds)){
         pickContext={fallback};pickRelease=null;gesture.paintPending=++paintPick;send('paint-pick',{pick:paintPick,...point});
       }else{selectObject(fallback);if(selected<0){gesture.pan=true;return;}gesture.object=selected;gesture.origin=entryGeometry(currentBase.entries[selected]);}
     }else if(!gesture.pan){
@@ -302,6 +334,7 @@
   }
   $('landBrush').addEventListener('click',()=>chooseTool('land'));$('oceanBrush').addEventListener('click',()=>chooseTool('ocean'));
   $('paintLayerButton').addEventListener('click',()=>{selectObject(-1);chooseTool('land');});
+  $('oceanPaintLayerButton').addEventListener('click',()=>{selectObject(-1);chooseTool('ocean');});
   $('frameMapButton').addEventListener('click',frameAll);$('gridToggle').addEventListener('change',draw);
   $('addObjectButton').addEventListener('click',()=>{if(loaded&&!pendingLoad){chooseTool('select');finishGesture();send('entry-add',{kind:$('addObjectType').value,x:Math.round(view.x),z:Math.round(view.z)});}});
   $('duplicateObjectButton').addEventListener('click',()=>{if(selected>=0&&!gesture)send('entry-duplicate',{index:selected});});
@@ -309,7 +342,7 @@
   $('deletePaintButton').addEventListener('click',()=>{if(paintSelection&&!gesture)send('paint-remove',{pick:paintPick});});
   $('convertPaintButton').addEventListener('click',()=>{
     if(!paintSelection||gesture||pendingLoad||converting)return;
-    converting=true;$('convertPaintButton').disabled=true;tell('Converting coastline to island…');send('paint-convert');
+    converting=true;$('convertPaintButton').disabled=true;tell(paintSelection.layer==='ocean'?'Converting ocean sketch to object…':'Converting coastline to island…');send('paint-convert');
   });
   function updateCoastControls(){
     const enabled=$('customCoast').checked;$('coastWidths').hidden=!enabled;
@@ -321,13 +354,14 @@
     $(field).addEventListener('input',()=>{$(slider).value=$(field).value;});
   }
   function shapePatch(){
-    const number=id=>Number($(id).value),entry=currentBase.entries[selected];
+    const number=id=>Number($(id).value),entry=currentBase.entries[selected],isOcean=entry.type==='ocean'||entry.type==='outlined_ocean';
     const patch={name:$('shapeName').value.trim(),x:number('shapeX'),z:number('shapeZ'),radius_x:number('shapeRadiusX'),radius_z:number('shapeRadiusZ'),stretch_x:number('shapeStretchX'),stretch_z:number('shapeStretchZ'),rotation:number('shapeRotation'),
       shape_power:number('shapePower'),multiplier:number('shapeMultiplier'),roughness:number('shapeRoughness'),shore_width:number('shapeShore'),overlap:$('shapeOverlap').checked,temperature:$('shapeTemperature').value,biome_patch_size:number('shapePatch'),
       noise:{seed:$('shapeNoiseSeed').value,scale:number('shapeNoiseScale'),first_octave:number('shapeOctave'),amplitudes:$('shapeAmplitudes').value.split(',').map(value=>value.trim()?Number(value):NaN)}};
     if(entry.type==='archipelago')Object.assign(patch,{count:number('shapeCount'),spread:number('shapeSpread'),spacing:number('shapeSpacing'),min_radius:number('shapeMinRadius'),max_radius:number('shapeMaxRadius')});
+    if(isOcean)patch.carve_land=$('shapeCarveLand').checked;
     if(entry.outline){for(const key of ['noise','shape_power','roughness','shore_width','multiplier'])delete patch[key];patch.overlap=false;}
-    patch.coast=entry.type!=='ocean'&&$('customCoast').checked?{beach_width_blocks:number('beachWidth'),shallow_ocean_width_blocks:number('oceanWidth')}:null;
+    patch.coast=!isOcean&&$('customCoast').checked?{beach_width_blocks:number('beachWidth'),shallow_ocean_width_blocks:number('oceanWidth')}:null;
     return patch;
   }
   for(const type of ['input','change'])$('shapeForm').addEventListener(type,()=>{inspectorDirty=true;updateStatus();});
@@ -338,7 +372,7 @@
     else{chooseTool('select');send('entry-change',entry);}
   });
   $('sourceButton').addEventListener('click',()=>{
-    if(!loaded||pendingLoad)return;finishGesture();const config={...currentBase};delete config.painted_map;
+    if(!loaded||pendingLoad)return;finishGesture();const config={...currentBase};delete config.painted_map;delete config.painted_ocean;
     $('workspaceJsonInput').value=JSON.stringify(config,null,2);$('sourceError').textContent='';$('sourceDialog').showModal();
   });
   $('closeSourceButton').addEventListener('click',()=>$('sourceDialog').close());

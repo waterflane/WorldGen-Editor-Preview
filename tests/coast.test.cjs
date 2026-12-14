@@ -32,9 +32,14 @@ test('overlapping land has no internal beach and ocean cutouts retain their wate
  const m=new Model({entries:[]},'2');
  for(const [tool,radius]of [['land',160],['ocean',48]]){m.begin({tool,radius,roughness:0});await m.point(-256,-256);m.end();}
  await m.selectPaint(-336,-256);const index=await m.convertPaint();m.changeEntry(index,{coast:coast(128,128)});
- const donut=setup(m.preset().entries);assert.equal(sample(donut,-256,-256).zone,2);assert.ok(sample(donut,-256,-256).value<.54);
+ await m.selectPaint(-256,-256);const oceanIndex=await m.convertPaint();
+ const donutDoc=m.preset(),donut={config:donutDoc,compiled:core.parseConfig(donutDoc,2n)};
+ assert.equal(sample(donut,-256,-256).zone,2);assert.ok(sample(donut,-256,-256).value<.54);
  assert.equal(sample(donut,-304,-256).zone,3);
- m.changeEntry(index,{x:512,z:128,radius_x:300,radius_z:180,rotation:37});const moved=setup(m.preset().entries);assert.ok(sample(moved,512,128).value<.54);
+ m.changeEntry(index,{x:512,z:128,radius_x:300,radius_z:180,rotation:37});
+ m.changeEntry(oceanIndex,{x:512,z:128});
+ const movedDoc=m.preset(),moved={config:movedDoc,compiled:core.parseConfig(movedDoc,2n)};
+ assert.ok(sample(moved,512,128).value<.54);
  assert.equal(sample(moved,-256,-256).value,0);
 });
 

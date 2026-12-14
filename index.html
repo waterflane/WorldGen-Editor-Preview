@@ -46,7 +46,8 @@
       <div class="panel-heading"><h2>Scene collection</h2><span id="objectCount" class="count">0</span></div>
       <div class="add-object"><select id="addObjectType" aria-label="New object type"><option value="island">Island</option><option value="archipelago">Archipelago</option><option value="ocean">Ocean cutout</option></select><button id="addObjectButton" title="Add object" aria-label="Add object">＋</button></div>
       <div id="sceneObjects" class="scene-objects" aria-label="Map objects"></div>
-      <button id="paintLayerButton" class="paint-layer" title="Painted coastline"><svg><use href="#i-land"/></svg><span>Painted coastline<small id="paintTileCount">Empty layer</small></span><span class="layer-mark">MASK</span></button>
+      <button id="paintLayerButton" class="paint-layer" title="Painted land"><svg><use href="#i-land"/></svg><span>Painted land<small id="paintTileCount">Empty layer</small></span><span class="layer-mark">LAND</span></button>
+      <button id="oceanPaintLayerButton" class="paint-layer" title="Painted ocean"><svg><use href="#i-ocean"/></svg><span>Painted ocean<small id="oceanPaintTileCount">Empty layer</small></span><span class="layer-mark">OCEAN</span></button>
       <div class="scene-foot"><button id="restoreDraftButton" disabled>Restore local draft</button></div>
     </aside>
     <section class="viewport">
@@ -69,7 +70,7 @@
         <label><span>Shore roughness <output id="brushRoughnessValue">25%</output></span><input id="brushRoughness" type="range" min="0" max="100" value="25"></label>
 
       </section>
-      <section id="paintProperties" class="property-section" hidden><div class="section-title"><h3>Painted island</h3></div><div class="field-pair"><label>Center X<input id="paintCenterX" type="number" readonly></label><label>Center Z<input id="paintCenterZ" type="number" readonly></label></div><div class="field-pair"><label>Width<input id="paintWidth" type="number" readonly></label><label>Depth<input id="paintDepth" type="number" readonly></label></div><button id="convertPaintButton" class="primary">Convert to island</button><button id="deletePaintButton" class="danger">Remove painted island</button></section>
+      <section id="paintProperties" class="property-section" hidden><div class="section-title"><h3 id="paintHeading">Painted island</h3></div><div class="field-pair"><label>Center X<input id="paintCenterX" type="number" readonly></label><label>Center Z<input id="paintCenterZ" type="number" readonly></label></div><div class="field-pair"><label>Width<input id="paintWidth" type="number" readonly></label><label>Depth<input id="paintDepth" type="number" readonly></label></div><button id="convertPaintButton" class="primary">Convert to island</button><button id="deletePaintButton" class="danger">Remove painted island</button></section>
       <div id="objectProperties" hidden>
         <form id="shapeForm">
           <section class="property-section"><div class="section-title"><h3 id="objectHeading">Island</h3><span id="objectGeometryKind">PARAMETRIC</span></div><label>Name<input id="shapeName" type="text" required maxlength="120"></label>
@@ -83,7 +84,8 @@
             <div class="field-pair"><label>Roughness<input id="shapeRoughness" type="number" min="0" max="1" step="0.01" required></label><label>Edge softness<input id="shapeShore" type="number" min="0.001" max="10" step="any" required></label></div>
             <label class="toggle"><input id="shapeOverlap" type="checkbox">Add overlapping land masks</label>
           </section>
-          <section class="property-section"><div class="section-title"><h3>Island climate</h3></div><label>Temperature<select id="shapeTemperature"><option value="standard">Inherit map</option><option value="natural">Natural</option><option value="minecraft:mushroom">Mushroom</option><option value="temperate">Temperate</option><option value="cold">Cold</option><option value="warm">Warm</option></select></label><label>Biome patch size <small>blocks</small><input id="shapePatch" type="number" min="4" max="4096" step="1" required></label></section>
+          <section class="property-section"><div class="section-title"><h3 id="climateHeading">Island climate</h3></div><label>Temperature<select id="shapeTemperature"><option value="standard">Inherit map</option><option value="natural">Natural</option><option value="minecraft:mushroom">Mushroom</option><option value="temperate">Temperate</option><option value="cold">Cold</option><option value="warm">Warm</option></select></label><label>Biome patch size <small>blocks</small><input id="shapePatch" type="number" min="4" max="4096" step="1" required></label></section>
+          <section id="oceanCarveProperties" class="property-section" hidden><div class="section-title"><h3>Ocean behavior</h3></div><label class="toggle"><input id="shapeCarveLand" type="checkbox" checked>Carve land</label><p class="hint">When off, colors water without cutting islands.</p></section>
           <section id="customCoastProperties" class="property-section"><div class="section-title"><h3>Coast</h3><span>WORLD BLOCKS</span></div>
             <label class="toggle"><input id="customCoast" type="checkbox">Custom coast</label>
             <div id="coastWidths"><label>Beach width <small>blocks inland</small><input id="beachWidth" type="number" min="0" max="4096" step="1" value="16" required><input id="beachWidthSlider" type="range" min="0" max="4096" step="1" value="16" aria-label="Beach width"></label>

@@ -91,7 +91,7 @@ let pointer = { down: false, x: 0, y: 0, startX: 0, startZ: 0 };
 let renderQueued = false;
 let renderExactNoise = true;
 let appliedConfigText = "", appliedSeedText = "";
-let appliedPaintText=null,appliedPaintBounds=null,documentWorker=null,documentSequence=0;
+let appliedPaintText=null,appliedOceanPaintText=null,appliedPaintBounds=null,documentWorker=null,documentSequence=0;
 const mapSource = document.querySelector("#mapSource");
 const heightMode = document.querySelector("#heightMode");
 const reliefToggle = document.querySelector("#reliefToggle");
@@ -106,7 +106,7 @@ function updateModeControls(){
 updateModeControls();
 for (const input of [mapSource,heightMode,reliefToggle]) input.addEventListener("change",()=>{updateModeControls();requestRender();});
 if (location.protocol !== "file:") fetch("/api/info").then(r=>r.json()).then(info=>{
-  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1','climate_filter_v2'];
+  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','ocean_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1','climate_filter_v2'];
   backendAvailable=info.protocol===4&&info.targets?.some(target=>target.ready&&[1,2,3,4,5].every(version=>target.supported_generation_versions?.includes(version))&&required.every(cap=>target.capabilities?.includes(cap)));
   if(!backendAvailable)backendError="Java preview version mismatch: prepare the updated protocol 4 launcher and runtime with ocean temperature, coast profiles, natural coast and climate filter support";
   if(backendAvailable){mapSource.value="biomes";updateModeControls();requestRender();}
@@ -231,31 +231,33 @@ function applyConfig(replacePaint=false,text=jsonInput.value) {
   try {
     let seed=parseSeed(seedInput.value);
     if(seed===null){const bytes=crypto.getRandomValues(new Uint32Array(2));seed=BigInt.asIntN(64,(BigInt(bytes[0])<<32n)|BigInt(bytes[1]));}
-    if(text.length>1048576 || text.includes('"painted_map"')){
+    if(text.length>1048576 || text.includes('"painted_map"') || text.includes('"painted_ocean"')){
       if(!documentWorker){
         documentWorker=new Worker('document.worker.js');
         documentWorker.addEventListener('message',({data})=>{
           if(data.id!==documentSequence)return;
           if(data.error){setState(data.error,true);return;}
-          try{commitDocument(data.metadataText,data.seedText,data.paintText,data.bounds);}catch(error){setState(error.message,true);}
+          try{commitDocument(data.metadataText,data.seedText,data.paintText,data.oceanPaintText,data.bounds);}catch(error){setState(error.message,true);}
         });
         documentWorker.addEventListener('error',event=>setState(`document worker error: ${event.message}`,true));
       }
       setState('validating map',false);documentWorker.postMessage({id:sequence,text,seed:seed.toString()});return;
     }
-    commitDocument(text,seed.toString(),replacePaint===true?null:appliedPaintText,replacePaint===true?null:appliedPaintBounds);
+    commitDocument(text,seed.toString(),replacePaint===true?null:appliedPaintText,replacePaint===true?null:appliedOceanPaintText,replacePaint===true?null:appliedPaintBounds);
   } catch(error){setState(error.message,true);}
 }
 
-function commitDocument(metadataText,seedText,paintText=null,bounds=null) {
+function commitDocument(metadataText,seedText,paintText=null,oceanPaintText=null,bounds=null) {
   const nextDocument=JSON.parse(metadataText),parsed=WgeMask.readDocument(nextDocument),seed=parseSeed(seedText);
   if(paintText&&parsed.generationVersion<3)throw new Error('Painted maps require generation_version 3');
+  if(oceanPaintText&&parsed.generationVersion<5)throw new Error('Painted oceans require generation_version 5');
   const nextCompiled=parseConfig(parsed.config,seed);
-  const complete=paintText?WgeDocument.attach(nextDocument,paintText):JSON.stringify(nextDocument);
+  const complete=(paintText||oceanPaintText)?WgeDocument.attach(nextDocument,paintText,oceanPaintText):JSON.stringify(nextDocument);
   config=parsed.config;worldSeed=seed;compiled=nextCompiled;
-  appliedPaintText=paintText;appliedPaintBounds=bounds;appliedConfigText=complete;appliedSeedText=seed.toString();
+  appliedPaintText=paintText;appliedOceanPaintText=oceanPaintText;appliedPaintBounds=bounds;appliedConfigText=complete;appliedSeedText=seed.toString();
   jsonInput.value=metadataText;seedInput.value=appliedSeedText;
-  document.querySelector('#paintedLayerNotice').hidden=!paintText;document.querySelector('#clearPaintButton').hidden=!paintText;
+  const hasPaint=Boolean(paintText||oceanPaintText);
+  document.querySelector('#paintedLayerNotice').hidden=!hasPaint;document.querySelector('#clearPaintButton').hidden=!hasPaint;
   if(typeof window.dispatchEvent==='function')window.dispatchEvent(new CustomEvent('wge-preview-applied',{detail:{document:complete,seed:appliedSeedText,view:{...view},fromEditor:applyingEditor}}));
   renderIslandList();setState(config.enabled===false?'disabled':'ready',false);requestRender();
 }
@@ -645,7 +647,7 @@ window.WgePreview={
   snapshot(){return {document:appliedConfigText,seed:appliedSeedText,view:{...view}};},
   pause(){previewPaused=true;setState('editor',false);latestRenderSequence=++renderSequence;if(renderWorker)renderWorker.postMessage({id:latestRenderSequence,cancelOnly:true});else fallbackRenderer.cancel(latestRenderSequence);},
   resume(nextView){previewPaused=false;if(nextView)view={...nextView};requestRender();},
-  applyPainted(result,nextView){appliedProfile=result.profile||{...window.WgeProfiles?.selection}||appliedProfile;documentSequence++;if(nextView)view={...nextView};applyingEditor=true;try{commitDocument(result.metadataText,result.seed,result.paintText,result.bounds);}finally{applyingEditor=false;}},
+  applyPainted(result,nextView){appliedProfile=result.profile||{...window.WgeProfiles?.selection}||appliedProfile;documentSequence++;if(nextView)view={...nextView};applyingEditor=true;try{commitDocument(result.metadataText,result.seed,result.paintText,result.oceanPaintText,result.bounds);}finally{applyingEditor=false;}},
 };
 
 

@@ -1,14 +1,19 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {Model,validate}=require('../editor-model.js');
+const mask=require('../mask-core.js');
 const blank=()=>({enabled:true,entries:[]});
+const sampleAt=(model,x,z)=>mask.sampleMask(model.preset(),mask.parseConfig(model.preset(),0n),x,z);
 async function stroke(model,tool,points,roughness=0){model.begin({tool,radius:32,roughness});for(const [x,z] of points)await model.point(x,z);model.end();}
 test('last stroke wins in both directions; undo/redo restore entire strokes',async()=>{
  const m=new Model(blank());await stroke(m,'land',[[0,0],[128,0]]);
  assert.equal(m.grid.apply(0,64,0),1);
- await stroke(m,'ocean',[[64,0]]);assert.equal(m.grid.apply(0,64,0),0);
- m.history();assert.equal(m.grid.apply(0,64,0),1);
- m.history(true);assert.equal(m.grid.apply(0,64,0),0);
- await stroke(m,'land',[[64,0]]);assert.equal(m.grid.apply(0,64,0),1);
+ await stroke(m,'ocean',[[64,0]]);
+ assert.equal(m.grid.apply(0,64,0),1);
+ assert.equal(m.oceanGrid.apply(0,64,0),1);
+ assert.equal(sampleAt(m,64,0),0);
+ m.history();assert.equal(sampleAt(m,64,0),1);assert.equal(m.oceanGrid.tiles.size,0);
+ m.history(true);assert.equal(sampleAt(m,64,0),0);assert.equal(m.oceanGrid.apply(0,64,0),1);
+ await stroke(m,'land',[[64,0]]);assert.equal(sampleAt(m,64,0),1);assert.equal(m.oceanGrid.apply(0,64,0),0);
  assert.equal(m.undoStack.length,3);
 });
 test('continuous capsule strokes are independent of pointer event frequency',async()=>{
@@ -107,7 +112,7 @@ test('paint selection is invalidated by edits and cancelled selection leaves the
  await model.selectPaint(0,0);assert.throws(()=>model.transformPaint(30000000,0),/world bounds/);assert.deepEqual(model.preset().painted_map,before.painted_map);
 });
 
-test('moving a donut moves its ocean cutout and every fractional coast sample',async()=>{
+test('moving a painted island leaves painted ocean intact and moving painted ocean converts to outlined_ocean',async()=>{
  const m=new Model(blank(),'2');
  for(const [tool,radius,x,z] of [['land',160,0,0],['ocean',64,24,12]]){m.begin({tool,radius,roughness:.25});await m.point(x,z);m.end();}
  await stroke(m,'land',[[800,800]]);await stroke(m,'ocean',[[-700,-700]]);
@@ -115,11 +120,17 @@ test('moving a donut moves its ocean cutout and every fractional coast sample',a
  for(let z=-200;z<=200;z+=4)for(let x=-200;x<=200;x+=4)snapshot.push([x,z,m.grid.apply(0,x,z)]);
  await m.selectPaint(-80,0);m.transformPaint(512,0);
  for(const [x,z,v]of snapshot){assert.equal(m.grid.apply(0,x,z),0,`residual at ${x},${z}`);assert.equal(m.grid.apply(0,x+512,z),v,`moved mask at ${x},${z}`);}
- assert.equal(m.grid.apply(0,800,800),1);assert.ok(m.grid.node(-175,-175)>>>16);
+ assert.equal(m.grid.apply(0,800,800),1);assert.ok(m.oceanGrid.node(-175,-175)>>>16);
  const sorted=grid=>({...grid,tiles:grid.tiles.slice().sort((a,b)=>a.x-b.x||a.z-b.z)});
  m.history();assert.deepEqual(sorted(m.grid.toJSON()),sorted(before));m.history(true);
  await m.selectPaint(432,0);m.transformPaint(0,0,true);
  for(const [x,z]of snapshot)assert.equal(m.grid.apply(0,x+512,z),0);
+ const sel=await m.selectPaint(24,12);
+ assert.equal(sel.layer,'ocean');
+ const oceanIdx=await m.convertPaint();
+ assert.equal(m.preset().entries[oceanIdx].type,'outlined_ocean');
+ assert.equal(m.preset().entries[oceanIdx].carve_land,true);
+ assert.equal(m.preset().generation_version,5);
 });
 
 test('open ocean channels move without stealing disconnected islands or outside ocean paint',async()=>{

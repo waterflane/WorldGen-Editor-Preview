@@ -10,7 +10,7 @@
     const ix=Math.floor(x),iz=Math.floor(z),u=x-ix,v=z-iz,s=u*u*(3-2*u),t=v*v*(3-2*v);
     return (hash(ix,iz)*(1-s)+hash(ix+1,iz)*s)*(1-t)+(hash(ix,iz+1)*(1-s)+hash(ix+1,iz+1)*s)*t;
   }
-  const targetVersion=config=>Math.max(config.generation_version??3,climate.modern(config)?5:1,config.entries?.some(e=>e.coast!==undefined)?4:1,config.entries?.some(e=>e.outline!==undefined)||config.painted_map?.tiles?.length?3:1);
+  const targetVersion=config=>Math.max(config.generation_version??3,climate.modern(config)?5:1,config.painted_ocean?.tiles?.length||config.entries?.some(e=>e.type==='outlined_ocean'||e.carve_land===false)?5:1,config.entries?.some(e=>e.coast!==undefined)?4:1,config.entries?.some(e=>e.outline!==undefined)||config.painted_map?.tiles?.length?3:1);
   function validate(input,seed='0',defaultTarget='neoforge-1.21.1'){
     const project=input?.format==='wge-map-project';
     if(project&&input.version!==1)throw new Error('Unsupported project version');
@@ -37,7 +37,7 @@
   class Model {
     constructor(input,seed='0',target='neoforge-1.21.1'){
       const parsed=validate(input,seed,target);Object.assign(this,parsed);
-      this.grid=new Grid(this.config.painted_map);this.undoStack=[];this.redoStack=[];this.historyBytes=0;this.stroke=null;this.revision=0;
+      this.grid=new Grid(this.config.painted_map);this.oceanGrid=new Grid(this.config.painted_ocean??{version:1,step:4,size:64,tiles:[]});this.undoStack=[];this.redoStack=[];this.historyBytes=0;this.stroke=null;this.revision=0;
     }
     settings({radius,roughness}){
       if(!Number.isFinite(radius)||radius<8||radius>2048||!Number.isFinite(roughness)||roughness<0||roughness>1)throw new Error('Invalid brush settings');
@@ -62,14 +62,14 @@
     }
     configure(config,seed=this.seed,editor=this.editor){
       if(this.stroke)throw new Error('Finish the current stroke first');
-      const next={...config};delete next.painted_map;
-      // New coast profiles opt into v4; other edits preserve the document generation version.
-      const version=Math.max(targetVersion({...next,generation_version:next.generation_version??this.config.generation_version}),this.grid.tiles.size?3:1);
-      const document={...next,generation_version:version};if(version>=3)document.painted_map=this.grid.toJSON();
+      const next={...config};delete next.painted_map;delete next.painted_ocean;
+      // New coast profiles opt into v4; ocean outlines/painted ocean opt into v5.
+      const version=Math.max(targetVersion({...next,generation_version:next.generation_version??this.config.generation_version}),this.oceanGrid.tiles.size?5:1,this.grid.tiles.size?3:1);
+      const document={...next,generation_version:version};if(version>=3)document.painted_map=this.grid.toJSON();if(this.oceanGrid.tiles.size)document.painted_ocean=this.oceanGrid.toJSON();
       const parsed=validate(document,seed),before={config:this.config,seed:this.seed,editor:this.editor};
       // Keep sparse paint and its undo history out of parameter edits.
-      const after={config:{...parsed.config,painted_map:this.config.painted_map},seed:parsed.seed,editor};
-      const withoutPaint=value=>{const copy={...value.config};delete copy.painted_map;const editor={...value.editor};editor.profile={id:editor.profile?.id??'vanilla',worldPreset:editor.profile?.worldPreset??'minecraft:normal'};return {config:copy,seed:value.seed,editor};};
+      const after={config:{...parsed.config,painted_map:this.config.painted_map,...(this.config.painted_ocean?{painted_ocean:this.config.painted_ocean}:{})},seed:parsed.seed,editor};
+      const withoutPaint=value=>{const copy={...value.config};delete copy.painted_map;delete copy.painted_ocean;const editor={...value.editor};editor.profile={id:editor.profile?.id??'vanilla',worldPreset:editor.profile?.worldPreset??'minecraft:normal'};return {config:copy,seed:value.seed,editor};};
       const a=JSON.stringify(withoutPaint(before)),b=JSON.stringify(withoutPaint(after));if(a===b){this.editor=after.editor;return;}
       const bytes=new TextEncoder().encode(a+b).length;if(bytes>MAX_BYTES)throw new Error('Parameter change exceeds the undo memory limit');
       this.config=after.config;this.seed=after.seed;this.editor=after.editor;this.remember({kind:'document',before,after,bytes});this.revision++;
@@ -101,7 +101,7 @@
     }
     addEntry(type,x=0,z=0){
       if(!['island','ocean','archipelago'].includes(type))throw new Error('Invalid object type');
-      const entry={name:type==='archipelago'?'Archipelago':type==='ocean'?'Ocean Cutout':'Island',type,x,z,radius:type==='archipelago'?1000:300,temperature:'standard'};
+      const entry={name:type==='archipelago'?'Archipelago':type==='ocean'?'Ocean Cutout':'Island',type,x,z,radius:type==='archipelago'?1000:300,temperature:'standard',...(type==='ocean'?{carve_land:true}:{})};
       this.configure({...this.config,entries:[...this.config.entries,entry]});return this.config.entries.length-1;
     }
     removeEntry(index){
@@ -115,6 +115,23 @@
     }
     async selectPaint(x,z,active=()=>true){
       const start=[Math.round(x/STEP),Math.round(z/STEP)];
+      if((this.oceanGrid.node(...start)>>>16)>0){
+        const oceanCell=p=>(p>>>16)>0;
+        const visited=new Map(),queue=[start],cells=[];let head=0,budget=performance.now(),minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+        while(head<queue.length){
+          const [gx,gz]=queue[head++],tx=Math.floor(gx/SIZE),tz=Math.floor(gz/SIZE),key=`${tx}:${tz}`,index=(gz-tz*SIZE)*SIZE+gx-tx*SIZE;
+          let marks=visited.get(key);if(!marks){marks=new Uint8Array(SIZE*SIZE);visited.set(key,marks);}if(marks[index])continue;marks[index]=1;
+          const value=this.oceanGrid.node(gx,gz);if(!oceanCell(value))continue;
+          cells.push([gx,gz,value]);if(cells.length>262144)throw new Error('Painted selection exceeds 262144 samples; use a smaller connected ocean');
+          minX=Math.min(minX,gx);minZ=Math.min(minZ,gz);maxX=Math.max(maxX,gx);maxZ=Math.max(maxZ,gz);
+          queue.push([gx-1,gz],[gx+1,gz],[gx,gz-1],[gx,gz+1]);
+          if(performance.now()-budget>8){await pause();budget=performance.now();if(!active())return null;}
+        }
+        if(!active())return null;
+        const bounds={minX:minX*STEP-STEP,minZ:minZ*STEP-STEP,maxX:maxX*STEP+STEP,maxZ:maxZ*STEP+STEP};
+        const summary={layer:'ocean',bounds,x:(bounds.minX+bounds.maxX)/2,z:(bounds.minZ+bounds.maxZ)/2,anchorX:start[0]*STEP,anchorZ:start[1]*STEP,samples:cells.length,revision:this.revision};
+        this.paintSelection={layer:'ocean',cells,summary};return summary;
+      }
       // Keep every positive feather sample, not just the visible land core.
       const land=p=>(p>>>16)>0&&(p&65535)>0;
       if(!land(this.grid.node(...start))){this.paintSelection=null;return null;}
@@ -146,40 +163,44 @@
       }
       if(!active())return null;
       const bounds={minX:minX*STEP-STEP,minZ:minZ*STEP-STEP,maxX:maxX*STEP+STEP,maxZ:maxZ*STEP+STEP};
-      const summary={bounds,x:(bounds.minX+bounds.maxX)/2,z:(bounds.minZ+bounds.maxZ)/2,anchorX:start[0]*STEP,anchorZ:start[1]*STEP,samples:cells.length,revision:this.revision};
-      this.paintSelection={cells,summary};return summary;
+      const summary={layer:'land',bounds,x:(bounds.minX+bounds.maxX)/2,z:(bounds.minZ+bounds.maxZ)/2,anchorX:start[0]*STEP,anchorZ:start[1]*STEP,samples:cells.length,revision:this.revision};
+      this.paintSelection={layer:'land',cells,summary};return summary;
     }
     transformPaint(dx,dz,remove=false){
-      if(this.stroke||!this.paintSelection||this.paintSelection.summary.revision!==this.revision)throw new Error('Select the painted island again before moving it');
+      if(this.stroke||!this.paintSelection||this.paintSelection.summary.revision!==this.revision)throw new Error(this.paintSelection?.layer==='ocean'?'Select the painted ocean again before moving it':'Select the painted island again before moving it');
       const sx=Math.round(dx/STEP),sz=Math.round(dz/STEP);if(!remove&&!sx&&!sz)return [];
+      const layer=this.paintSelection.layer==='ocean'?'ocean':'land';
+      const targetGrid=layer==='ocean'?this.oceanGrid:this.grid;
       const {cells}=this.paintSelection,before=new Map(),locations=new Map();
       for(const [gx,gz]of cells)for(const [x,z]of remove?[[gx,gz]]:[[gx,gz],[gx+sx,gz+sz]]){
-        if(Math.abs(x*STEP)>BOUND||Math.abs(z*STEP)>BOUND)throw new Error('Painted island would leave world bounds');
+        if(Math.abs(x*STEP)>BOUND||Math.abs(z*STEP)>BOUND)throw new Error('Painted region would leave world bounds');
         const key=`${Math.floor(x/SIZE)}:${Math.floor(z/SIZE)}`;locations.set(key,true);
       }
       if(locations.size*SIZE*SIZE*8>MAX_BYTES)throw new Error('Move exceeds the undo memory limit');
-      const newTiles=[...locations.keys()].filter(key=>!this.grid.tiles.has(key)).length;
-      if(this.grid.tiles.size+newTiles+this.config.entries.reduce((n,e)=>n+(e.outline?.mask.tiles.length||0),0)>MAX_TILES)throw new Error('Combined painted map and island outline tile limit reached');
-      for(const key of locations.keys()){before.set(key,this.grid.tiles.get(key)?.slice()??null);if(!this.grid.tiles.has(key))this.grid.tiles.set(key,new Uint32Array(SIZE*SIZE));}
-      const put=(x,z,value)=>{const tx=Math.floor(x/SIZE),tz=Math.floor(z/SIZE);this.grid.tiles.get(`${tx}:${tz}`)[(z-tz*SIZE)*SIZE+x-tx*SIZE]=value;};
+      const newTiles=[...locations.keys()].filter(key=>!targetGrid.tiles.has(key)).length;
+      if(this.grid.tiles.size+this.oceanGrid.tiles.size+newTiles+this.config.entries.reduce((n,e)=>n+(e.outline?.mask.tiles.length||0),0)>MAX_TILES)throw new Error('Combined painted map, painted ocean and outline tile limit reached');
+      for(const key of locations.keys()){before.set(key,targetGrid.tiles.get(key)?.slice()??null);if(!targetGrid.tiles.has(key))targetGrid.tiles.set(key,new Uint32Array(SIZE*SIZE));}
+      const put=(x,z,value)=>{const tx=Math.floor(x/SIZE),tz=Math.floor(z/SIZE);targetGrid.tiles.get(`${tx}:${tz}`)[(z-tz*SIZE)*SIZE+x-tx*SIZE]=value;};
       try{
         for(const [gx,gz]of cells)put(gx,gz,0);
         if(!remove)for(const [gx,gz,value]of cells){
-          const old=this.grid.node(gx+sx,gz+sz),a=(value>>>16)/65535,b=(old>>>16)/65535,coverage=a+b*(1-a);
+          const old=targetGrid.node(gx+sx,gz+sz),a=(value>>>16)/65535,b=(old>>>16)/65535,coverage=a+b*(1-a);
           const v=((value&65535)/65535*a+(old&65535)/65535*b*(1-a))/coverage;
           put(gx+sx,gz+sz,((Math.round(coverage*65535)<<16)|Math.round(v*65535))>>>0);
         }
         const after=new Map();for(const key of before.keys()){
-          const tile=this.grid.tiles.get(key);if(!tile.some(p=>p>>>16))this.grid.tiles.delete(key);
-          after.set(key,this.grid.tiles.get(key)?.slice()??null);
+          const tile=targetGrid.tiles.get(key);if(!tile.some(p=>p>>>16))targetGrid.tiles.delete(key);
+          after.set(key,targetGrid.tiles.get(key)?.slice()??null);
         }
-        this.remember({before,after,bytes:before.size*SIZE*SIZE*8});this.revision++;this.paintSelection=null;
+        const item=layer==='ocean'?{before:new Map(),after:new Map(),oceanBefore:before,oceanAfter:after,bytes:before.size*SIZE*SIZE*8}:{before,after,bytes:before.size*SIZE*SIZE*8};
+        this.remember(item);this.revision++;this.paintSelection=null;
         return [...before.keys()];
-      }catch(error){this.restore(before);throw error;}
+      }catch(error){this.restore(layer==='ocean'?new Map():before,layer==='ocean'?before:new Map());throw error;}
     }
     async convertPaint(active=()=>true){
-      if(this.stroke||!this.paintSelection||this.paintSelection.summary.revision!==this.revision)throw new Error('Select the painted island again before converting it');
-      const selection=this.paintSelection,cells=selection.cells.slice(),points=new Set(cells.map(([x,z])=>`${x}:${z}`));
+      if(this.stroke||!this.paintSelection||this.paintSelection.summary.revision!==this.revision)throw new Error(this.paintSelection?.layer==='ocean'?'Select the painted ocean again before converting it':'Select the painted island again before converting it');
+      const selection=this.paintSelection,layer=selection.layer==='ocean'?'ocean':'land',targetGrid=layer==='ocean'?this.oceanGrid:this.grid;
+      const cells=selection.cells.slice();
       let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
       for(const [x,z]of cells){minX=Math.min(minX,x);minZ=Math.min(minZ,z);maxX=Math.max(maxX,x);maxZ=Math.max(maxZ,z);}
       if(!active())return null;
@@ -187,33 +208,42 @@
       for(const [x,z,p]of cells){const lx=x-cx,lz=z-cz,tx=Math.floor(lx/SIZE),tz=Math.floor(lz/SIZE),key=`${tx}:${tz}`;
         if(!local.tiles.has(key))local.tiles.set(key,new Uint32Array(SIZE*SIZE));local.tiles.get(key)[(lz-tz*SIZE)*SIZE+lx-tx*SIZE]=p;}
       const rx=(Math.max(Math.abs(minX-cx),Math.abs(maxX-cx))+1)*STEP,rz=(Math.max(Math.abs(minZ-cz),Math.abs(maxZ-cz))+1)*STEP;
-      const names=new Set(this.config.entries.map(entry=>entry.name));let number=1;while(names.has(`Painted Island ${number}`))number++;
-      const entry={type:'outlined_island',name:`Painted Island ${number}`,x:cx*STEP,z:cz*STEP,radius_x:rx,radius_z:rz,
-        rotation:0,temperature:'standard',roughness:0,shore_width:.001,outline:{radius_x:rx,radius_z:rz,mask:local.toJSON()}};
-      const config={...this.config,generation_version:Math.max(3,targetVersion(this.config)),entries:[...this.config.entries,entry]};
-      const tiles=new Map();for(const [x,z]of cells){const key=`${Math.floor(x/SIZE)}:${Math.floor(z/SIZE)}`;if(!tiles.has(key))tiles.set(key,this.grid.tiles.get(key).slice());}
-      const metadata={...config};delete metadata.painted_map;
+      const names=new Set(this.config.entries.map(entry=>entry.name));let number=1;
+      const prefix=layer==='ocean'?'Painted Ocean ':'Painted Island ';
+      while(names.has(`${prefix}${number}`))number++;
+      const entry=layer==='ocean'
+        ?{type:'outlined_ocean',name:`${prefix}${number}`,x:cx*STEP,z:cz*STEP,radius_x:rx,radius_z:rz,rotation:0,temperature:'standard',carve_land:true,roughness:0,shore_width:.001,outline:{radius_x:rx,radius_z:rz,mask:local.toJSON()}}
+        :{type:'outlined_island',name:`${prefix}${number}`,x:cx*STEP,z:cz*STEP,radius_x:rx,radius_z:rz,rotation:0,temperature:'standard',roughness:0,shore_width:.001,outline:{radius_x:rx,radius_z:rz,mask:local.toJSON()}};
+      const minVer=(layer==='ocean'||this.oceanGrid.tiles.size>0)?5:3;
+      const config={...this.config,generation_version:Math.max(minVer,targetVersion(this.config)),entries:[...this.config.entries,entry]};
+      const tiles=new Map();for(const [x,z]of cells){const key=`${Math.floor(x/SIZE)}:${Math.floor(z/SIZE)}`;if(!tiles.has(key))tiles.set(key,targetGrid.tiles.get(key).slice());}
+      const metadata={...config};delete metadata.painted_map;delete metadata.painted_ocean;
       const bytes=tiles.size*SIZE*SIZE*8+new TextEncoder().encode(JSON.stringify(metadata)).length*2;
       if(bytes>MAX_BYTES)throw new Error('Conversion exceeds the undo memory limit');
-      const before={config:this.config,seed:this.seed,tiles},afterTiles=new Map();
+      const before={config:this.config,seed:this.seed,tiles:layer==='ocean'?new Map():tiles,oceanTiles:layer==='ocean'?tiles:new Map()},afterTiles=new Map();
       try{
-        for(const [x,z]of cells){const tx=Math.floor(x/SIZE),tz=Math.floor(z/SIZE);this.grid.tiles.get(`${tx}:${tz}`)[(z-tz*SIZE)*SIZE+x-tx*SIZE]=0;}
+        for(const [x,z]of cells){const tx=Math.floor(x/SIZE),tz=Math.floor(z/SIZE);targetGrid.tiles.get(`${tx}:${tz}`)[(z-tz*SIZE)*SIZE+x-tx*SIZE]=0;}
         for(const key of tiles.keys()){
-          const data=this.grid.tiles.get(key);if(!data.some(p=>p>>>16))this.grid.tiles.delete(key);afterTiles.set(key,this.grid.tiles.get(key)?.slice()??null);
+          const data=targetGrid.tiles.get(key);if(!data.some(p=>p>>>16))targetGrid.tiles.delete(key);afterTiles.set(key,targetGrid.tiles.get(key)?.slice()??null);
         }
-        config.painted_map=this.grid.toJSON();validate(config,this.seed);
-        this.config=config;this.remember({kind:'compound',before,after:{config,seed:this.seed,tiles:afterTiles},bytes});this.revision++;this.paintSelection=null;
+        config.painted_map=this.grid.toJSON();
+        if(this.oceanGrid.tiles.size)config.painted_ocean=this.oceanGrid.toJSON();else delete config.painted_ocean;
+        validate(config,this.seed);
+        this.config=config;
+        this.remember({kind:'compound',before,after:{config,seed:this.seed,tiles:layer==='ocean'?new Map():afterTiles,oceanTiles:layer==='ocean'?afterTiles:new Map()},bytes});
+        this.revision++;this.paintSelection=null;
         return this.config.entries.length-1;
-      }catch(error){this.config=before.config;this.restore(tiles);throw error;}
+      }catch(error){this.config=before.config;this.restore(before.tiles,before.oceanTiles);throw error;}
     }
     begin({radius=128,roughness=.25,tool='land'}){
       if(this.stroke)throw new Error('Finish the current stroke first');
       if(!['land','ocean'].includes(tool))throw new Error('Invalid brush');
-      this.settings({radius,roughness});this.stroke={radius,roughness,target:tool==='land'?1:0,before:new Map(),coverage:new Map(),last:null,outlineTiles:this.config.entries.reduce((n,e)=>n+(e.outline?.mask.tiles.length||0),0)};
+      this.settings({radius,roughness});this.stroke={radius,roughness,tool,target:1,before:new Map(),coverage:new Map(),oceanBefore:new Map(),oceanCoverage:new Map(),last:null,outlineTiles:this.config.entries.reduce((n,e)=>n+(e.outline?.mask.tiles.length||0),0)};
     }
     async point(x,z,onPatch=()=>{},active=()=>true){
       if(!this.stroke||!Number.isFinite(x)||!Number.isFinite(z)||Math.abs(x)>BOUND||Math.abs(z)>BOUND)throw new Error('Brush outside world bounds');
       const s=this.stroke,a=s.last||{x,z},b={x,z};s.last=b;
+      const isOcean=s.tool==='ocean',targetGrid=isOcean?this.oceanGrid:this.grid,targetBefore=isOcean?s.oceanBefore:s.before,targetCov=isOcean?s.oceanCoverage:s.coverage;
       const r=s.radius,reach=r*1.3,dx=b.x-a.x,dz=b.z-a.z,length2=dx*dx+dz*dz;
       const minX=Math.max(Math.ceil(-BOUND/STEP),Math.floor((Math.min(a.x,b.x)-reach)/STEP)),maxX=Math.min(Math.floor(BOUND/STEP),Math.ceil((Math.max(a.x,b.x)+reach)/STEP));
       const minZ=Math.max(Math.ceil(-BOUND/STEP),Math.floor((Math.min(a.z,b.z)-reach)/STEP)),maxZ=Math.min(Math.floor(BOUND/STEP),Math.ceil((Math.max(a.z,b.z)+reach)/STEP));
@@ -225,44 +255,65 @@
             const d=Math.hypot(px-a.x-t*dx,pz-a.z-t*dz)+noise(px/Math.max(16,r*.3),pz/Math.max(16,r*.3))*r*s.roughness*.22;
             let cover=Math.max(0,Math.min(1,(r-d)/Math.max(4,r*.25)));cover=cover*cover*(3-2*cover);if(!cover)continue;
             const tx=Math.floor(gx/SIZE),tz=Math.floor(gz/SIZE),key=`${tx}:${tz}`,i=(gz-tz*SIZE)*SIZE+gx-tx*SIZE;
-            if(!s.before.has(key)){
-              if((s.before.size+1)*SIZE*SIZE*8>MAX_BYTES)throw new Error('Stroke too large to undo; use shorter strokes');
-              if(!this.grid.tiles.has(key)&&this.grid.tiles.size+s.outlineTiles>=MAX_TILES)throw new Error('Combined painted map and island outline tile limit reached');
-              s.before.set(key,this.grid.tiles.get(key)?.slice()??null);s.coverage.set(key,new Float64Array(SIZE*SIZE));
-              if(!this.grid.tiles.has(key))this.grid.tiles.set(key,new Uint32Array(SIZE*SIZE));
+            if(!targetBefore.has(key)){
+              if((s.before.size+s.oceanBefore.size+1)*SIZE*SIZE*8>MAX_BYTES)throw new Error('Stroke too large to undo; use shorter strokes');
+              if(!targetGrid.tiles.has(key)&&this.grid.tiles.size+this.oceanGrid.tiles.size+s.outlineTiles>=MAX_TILES)throw new Error('Combined painted map, painted ocean and outline tile limit reached');
+              targetBefore.set(key,targetGrid.tiles.get(key)?.slice()??null);targetCov.set(key,new Float64Array(SIZE*SIZE));
+              if(!targetGrid.tiles.has(key))targetGrid.tiles.set(key,new Uint32Array(SIZE*SIZE));
             }
-            const coverage=s.coverage.get(key);if(cover<=coverage[i])continue;coverage[i]=cover;
-            const old=s.before.get(key)?.[i]??0,alpha=(old>>>16)/65535,value=(old&65535)/65535,nextAlpha=cover+alpha*(1-cover);
+            const coverage=targetCov.get(key);if(cover<=coverage[i])continue;coverage[i]=cover;
+            const old=targetBefore.get(key)?.[i]??0,alpha=(old>>>16)/65535,value=(old&65535)/65535,nextAlpha=cover+alpha*(1-cover);
             const nextValue=(s.target*cover+value*alpha*(1-cover))/nextAlpha;
-            this.grid.tiles.get(key)[i]=((Math.round(nextAlpha*65535)<<16)|Math.round(nextValue*65535))>>>0;dirty.add(key);
+            targetGrid.tiles.get(key)[i]=((Math.round(nextAlpha*65535)<<16)|Math.round(nextValue*65535))>>>0;dirty.add(key);
+            if(!isOcean&&this.oceanGrid.tiles.has(key)){
+              if(!s.oceanBefore.has(key)){
+                if((s.before.size+s.oceanBefore.size+1)*SIZE*SIZE*8>MAX_BYTES)throw new Error('Stroke too large to undo; use shorter strokes');
+                s.oceanBefore.set(key,this.oceanGrid.tiles.get(key).slice());s.oceanCoverage.set(key,new Float64Array(SIZE*SIZE));
+              }
+              const ocov=s.oceanCoverage.get(key);
+              if(cover>ocov[i]){
+                ocov[i]=cover;
+                const oldOcean=s.oceanBefore.get(key)[i]??0,oa=(oldOcean>>>16)/65535,nextOa=oa*(1-cover);
+                this.oceanGrid.tiles.get(key)[i]=nextOa<=1/65535?0:((Math.round(nextOa*65535)<<16)|65535)>>>0;
+              }
+            }
           }
           if(performance.now()-budget>8){if(dirty.size){onPatch([...dirty]);dirty.clear();}await pause();budget=performance.now();if(!active()){onPatch(this.cancel());return;}}
         }
         if(dirty.size)onPatch([...dirty]);
-      }catch(error){this.cancel();onPatch([...s.before.keys()]);throw error;}
+      }catch(error){this.cancel();onPatch([...new Set([...s.before.keys(),...s.oceanBefore.keys()])]);throw error;}
     }
     end(){
       if(!this.stroke)return false;
-      const {before}=this.stroke;this.stroke=null;if(!before.size)return false;
+      const {before,oceanBefore}=this.stroke;this.stroke=null;if(!before.size&&!oceanBefore.size)return false;
       const after=new Map([...before].map(([key])=>[key,this.grid.tiles.get(key)?.slice()??null]));
-      const bytes=before.size*SIZE*SIZE*8;
-      this.remember({before,after,bytes});
+      for(const key of oceanBefore.keys()){const t=this.oceanGrid.tiles.get(key);if(t&&!t.some(p=>p>>>16))this.oceanGrid.tiles.delete(key);}
+      const oceanAfter=new Map([...oceanBefore].map(([key])=>[key,this.oceanGrid.tiles.get(key)?.slice()??null]));
+      const bytes=(before.size+oceanBefore.size)*SIZE*SIZE*8;
+      this.remember({before,after,oceanBefore,oceanAfter,bytes});
       this.revision++;return true;
     }
-    cancel(){if(!this.stroke)return [];const before=this.stroke.before;this.stroke=null;this.restore(before);return [...before.keys()];}
-    restore(values){for(const [key,data] of values){if(data)this.grid.tiles.set(key,data.slice());else this.grid.tiles.delete(key);}}
+    cancel(){if(!this.stroke)return [];const {before,oceanBefore}=this.stroke;this.stroke=null;this.restore(before,oceanBefore);return [...new Set([...before.keys(),...oceanBefore.keys()])];}
+    restore(values,oceanValues){
+      if(values)for(const [key,data] of values){if(data)this.grid.tiles.set(key,data.slice());else this.grid.tiles.delete(key);}
+      if(oceanValues)for(const [key,data] of oceanValues){if(data)this.oceanGrid.tiles.set(key,data.slice());else this.oceanGrid.tiles.delete(key);}
+    }
     history(redo=false){
       if(this.stroke)throw new Error('Finish the current stroke first');
       const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack,item=from.pop();if(!item)return [];
       to.push(item);this.revision++;
       this.historyBytes=this.undoStack.reduce((n,h)=>n+h.bytes,0);
-      if(item.kind==='compound'){const state=redo?item.after:item.before;this.config=state.config;this.seed=state.seed;this.restore(state.tiles);this.paintSelection=null;return [...state.tiles.keys()];}
-      if(item.kind==='document'){Object.assign(this,redo?item.after:item.before);return [...this.grid.tiles.keys()];}
-      this.restore(redo?item.after:item.before);return [...item.before.keys()];
+      if(item.kind==='compound'){const state=redo?item.after:item.before;this.config=state.config;this.seed=state.seed;this.restore(state.tiles,state.oceanTiles);this.paintSelection=null;return [...new Set([...(state.tiles?.keys()||[]),...(state.oceanTiles?.keys()||[])])];}
+      if(item.kind==='document'){Object.assign(this,redo?item.after:item.before);return [...new Set([...this.grid.tiles.keys(),...this.oceanGrid.tiles.keys()])];}
+      this.restore(redo?item.after:item.before,redo?item.oceanAfter:item.oceanBefore);
+      return [...new Set([...(item.before?.keys()||[]),...(item.oceanBefore?.keys()||[])])];
     }
     preset(){
-      const version=Math.max(targetVersion(this.config),this.grid.tiles.size?3:1);
-      const result={...this.config,generation_version:version};if(version>=3)result.painted_map=this.grid.toJSON();else delete result.painted_map;return result;
+      const version=Math.max(targetVersion(this.config),this.oceanGrid.tiles.size?5:1,this.grid.tiles.size?3:1);
+      const result={...this.config,generation_version:version};
+      if(version>=3)result.painted_map=this.grid.toJSON();else delete result.painted_map;
+      if(this.oceanGrid.tiles.size)result.painted_ocean=this.oceanGrid.toJSON();else delete result.painted_ocean;
+      return result;
     }
     project(view){return {format:'wge-map-project',version:1,name:this.config.name,seed:this.seed,config:this.preset(),editor:{...this.editor,view}};}
   }

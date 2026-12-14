@@ -46,6 +46,18 @@ test('cancellation yields to new work and cached rendering avoids recomputation'
  assert.ok(renderer.cacheSize()<=2048);
 });
 
+test('painted_ocean and outlined_ocean produce no halo in open water and respect carve_land',()=>{
+ const openOcean={enabled:true,generation_version:5,entries:[],painted_ocean:{version:1,step:4,size:64,tiles:[{x:0,z:0,runs:[4,32768,65535,4092,0,0]}]}};
+ const compiledOpen=core.parseConfig(openOcean,0n);
+ assert.equal(core.sampleMask(openOcean,compiledOpen,2,2),0);
+ const nonCarving={enabled:true,generation_version:5,entries:[{type:'island',name:'Isle',x:0,z:0,radius:100,roughness:0},{type:'outlined_ocean',name:'Sea',x:0,z:0,radius_x:256,radius_z:256,rotation:0,temperature:'warm',carve_land:false,roughness:0,shore_width:0.001,outline:{radius_x:256,radius_z:256,mask:{version:1,step:4,size:64,tiles:[{x:0,z:0,runs:[4096,65535,65535]}]}}}]};
+ const compiledNC=core.parseConfig(nonCarving,0n);
+ assert.ok(core.sampleMask(nonCarving,compiledNC,20,20)>=core.LAND_MASK);
+ const d={};assert.equal(core.sampleMask(nonCarving,compiledNC,200,200,d),0);assert.equal(d.zone,7);
+ assert.throws(()=>core.parseConfig({entries:[{type:'island',name:'Bad',x:0,z:0,radius:50,carve_land:false}]},0n));
+ assert.throws(()=>core.parseConfig({entries:[{type:'ocean',name:'Bad',x:0,z:0,radius:50,temperature:'minecraft:mushroom'}]},0n));
+});
+
 test('world snapshots retain legacy versions and per-world enable flag',()=>{
  const document=core.readDocument({generation_version:1,enabled:false,config:raw});
  assert.equal(document.generationVersion,1);assert.equal(document.config.enabled,false);assert.equal(raw.enabled,true);

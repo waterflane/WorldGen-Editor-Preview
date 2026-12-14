@@ -24,4 +24,11 @@ test('document preparation rejects malformed and editor-only files before replac
  assert.throws(()=>prepare('{','0'));assert.throws(()=>prepare(JSON.stringify({format:'wge-map-project',version:1,config:{entries:[]}}),'0'));
  assert.throws(()=>prepare(JSON.stringify({format:'future-map-project',version:1,config:{entries:[]}}),'0'));
  assert.throws(()=>prepare(JSON.stringify({entries:[],generation_version:2,painted_map:{version:1,step:4,size:64,tiles:[]}}),'0'));
+ assert.throws(()=>prepare(JSON.stringify({entries:[],generation_version:4,painted_ocean:{version:1,step:4,size:64,tiles:[]}}),'0'));
+});
+test('painted_ocean survives split and attach alongside painted_map',()=>{
+ const doc={enabled:true,generation_version:5,entries:[],painted_map:{version:1,step:4,size:64,tiles:[{x:0,z:0,runs:[1,65535,65535,4095,0,0]}]},painted_ocean:{version:1,step:4,size:64,tiles:[{x:1,z:0,runs:[1,65535,65535,4095,0,0]}]}};
+ const ready=prepare(JSON.stringify(doc),'0'),small=JSON.parse(ready.metadataText);
+ assert.equal(small.painted_map,undefined);assert.equal(small.painted_ocean,undefined);
+ assert.deepEqual(JSON.parse(attach(small,ready.paintText,ready.oceanPaintText)),doc);
 });
