@@ -13,24 +13,26 @@ function patch(keys){
     const data=model.grid.tiles.get(key),odata=model.oceanGrid.tiles.get(key),[tx,tz]=key.split(':').map(Number),buffer=new Uint8ClampedArray(64*64*4);
     if(data||odata)for(let i=0;i<4096;i++){
       const p=data?data[i]:0,alpha=p>>>16,op=odata?odata[i]:0,oalpha=(op>>>16)/65535;
-      if(!alpha&&oalpha<0.5)continue;
+      if(!alpha&&oalpha===0)continue;
       const gx=tx*64+i%64,gz=tz*64+Math.floor(i/64),x=gx*4,z=gz*4;
-      let land=0;
-      if(alpha){
-        const base=alpha===65535?0:WgeMask.sampleMask(model.config,compiled,x,z);
-        land=base+((p&65535)/65535-base)*alpha/65535;
-      }else{
-        land=WgeMask.sampleMask(model.config,compiled,x,z);
-      }
-      const value=oalpha>0?land*(1-oalpha):land;
       let color=null,outAlpha=0;
       if(oalpha>=0.5){
         const edge=(model.oceanGrid.node(gx-1,gz)>>>16)<32768||(model.oceanGrid.node(gx+1,gz)>>>16)<32768||(model.oceanGrid.node(gx,gz-1)>>>16)<32768||(model.oceanGrid.node(gx,gz+1)>>>16)<32768;
-        color=edge?[102,212,232]:[32,146,174];
-        outAlpha=edge?210:155;
-      }else if(alpha){
-        color=maskColor(value);
+        color=edge?[102,212,232]:[23,78,115];
         outAlpha=255;
+      }else{
+        let land=0;
+        if(alpha){
+          const base=alpha===65535?0:WgeMask.sampleMask(model.config,compiled,x,z);
+          land=base+((p&65535)/65535-base)*alpha/65535;
+        }else{
+          land=WgeMask.sampleMask(model.config,compiled,x,z);
+        }
+        if(alpha||land>=0.08){
+          const value=oalpha>0?land*(1-oalpha):land;
+          color=maskColor(value);
+          outAlpha=255;
+        }
       }
       if(color){buffer.set(color,i*4);buffer[i*4+3]=outAlpha;}
     }

@@ -254,3 +254,16 @@ test('version caches stay separate and returning to a version reuses its exact t
   await renderer.render({...base,target:'forge-1.20.1'},()=>true);assert.equal(requests,count);
  }finally{global.fetch=original;}
 });
+
+test('all carving ocean types override assembled outlined_island while carve_land:false preserves it',()=>{
+  const outlineMask={version:1,step:4,size:64,tiles:[{x:-1,z:-1,runs:[4096,65535,65535]},{x:0,z:-1,runs:[4096,65535,65535]},{x:-1,z:0,runs:[4096,65535,65535]},{x:0,z:0,runs:[4096,65535,65535]}]};
+  const island={type:'outlined_island',name:'Assembled',x:0,z:0,radius_x:256,radius_z:256,rotation:0,roughness:0,shore_width:0.001,outline:{radius_x:256,radius_z:256,mask:outlineMask}};
+  const oceanOutline={type:'outlined_ocean',name:'Ocean Outline',x:0,z:0,radius_x:256,radius_z:256,rotation:0,carve_land:true,roughness:0,shore_width:0.001,outline:{radius_x:256,radius_z:256,mask:outlineMask}};
+  const sample=(cfg)=>core.sampleMask(cfg,core.parseConfig(cfg,1n),0,0);
+  assert.equal(sample({enabled:true,entries:[island]}),1);
+  assert.equal(sample({enabled:true,entries:[island],painted_ocean:outlineMask}),0);
+  assert.equal(sample({enabled:true,entries:[island,oceanOutline]}),0);
+  assert.equal(sample({enabled:true,entries:[island,{...oceanOutline,carve_land:false}]}),1);
+  assert.equal(sample({enabled:true,entries:[island,{type:'ocean',name:'Cut',x:0,z:0,radius:120,carve_land:true}]}),0);
+  assert.equal(sample({enabled:true,entries:[island,{type:'ocean',name:'Tint',x:0,z:0,radius:120,carve_land:false}]}),1);
+});

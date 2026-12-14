@@ -398,19 +398,16 @@ function sampleRawMask(config, compiled, blockX, blockZ) {
     if (island.overlap) additive += value;
     else union = Math.max(union, value);
   }
-  const land = Math.max(union, additive);
-  let base = land;
-  if (land > 0) {
-    let carveOcean = 0;
-    for (const oceanShape of shapesNear(compiled, "ocean", blockX, blockZ)) {
-      if (!oceanShape.carveLand || !containsPoint(oceanShape, blockX, blockZ)) continue;
-      carveOcean = Math.max(carveOcean, sampleIsland(oceanShape, blockX, blockZ));
-    }
-    base = clamp(Math.min(land, 1 - carveOcean), 0, 1);
+  const land = clamp(Math.max(union, additive), 0, 1);
+  let carveOcean = 0;
+  for (const oceanShape of shapesNear(compiled, "ocean", blockX, blockZ)) {
+    if (!oceanShape.carveLand || !containsPoint(oceanShape, blockX, blockZ)) continue;
+    carveOcean = Math.max(carveOcean, sampleIsland(oceanShape, blockX, blockZ));
   }
-  const landValue = applyOverlays(base, compiled, blockX, blockZ);
+  const landValue = applyOverlays(land, compiled, blockX, blockZ);
+  const value = carveOcean > 0 ? clamp(Math.min(landValue, 1 - carveOcean), 0, 1) : landValue;
   const carveAlpha = sampleOceanCarveAlpha(compiled, blockX, blockZ);
-  return carveAlpha > 0 ? clamp(landValue * (1 - carveAlpha), 0, 1) : landValue;
+  return carveAlpha > 0 ? clamp(value * (1 - carveAlpha), 0, 1) : value;
 }
 
 function applyOverlays(base,compiled,x,z){

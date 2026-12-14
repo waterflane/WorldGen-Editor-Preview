@@ -143,3 +143,24 @@ test('worker retains an inferred Archipelago generation and an exact long seed d
   assert.equal(restored.seed,applied.seed);assert.equal(restored.metadataText,applied.metadataText);
  }finally{await w.close();}
 });
+
+test('painted_ocean renders an opaque mask over an assembled outlined_island',async()=>{
+ const w=worker();try{
+  w.send({type:'load',input:{entries:[]},seed:'2'});await w.next(m=>m.type==='state');
+  w.send({type:'begin',brush:{tool:'land',radius:96,roughness:0}});w.send({type:'points',points:[{x:64,z:64}]});w.send({type:'end'});
+  await w.next(m=>m.type==='state'&&m.revision===1);
+  w.send({type:'paint-pick',pick:1,x:64,z:64});await w.next(m=>m.type==='paint-picked');
+  w.send({type:'paint-convert'});await w.next(m=>m.type==='loaded'&&m.preserveHistory);
+  await w.next(m=>m.type==='state'&&m.revision===2);
+  w.send({type:'begin',brush:{tool:'ocean',radius:48,roughness:0}});w.send({type:'points',points:[{x:64,z:64}]});w.send({type:'end'});
+  let tile=null;
+  while(true){
+   const m=await w.next(x=>x.type==='patch'||(x.type==='state'&&x.revision===3));
+   if(m.type==='patch'){const found=m.tiles.find(t=>t.x===0&&t.z===0);if(found)tile=found;}
+   else break;
+  }
+  const px=new Uint8ClampedArray(tile.buffer);
+  const i=(16*64+16)*4;
+  assert.equal(px[i],23);assert.equal(px[i+1],78);assert.equal(px[i+2],115);assert.equal(px[i+3],255);
+ }finally{await w.close();}
+});
