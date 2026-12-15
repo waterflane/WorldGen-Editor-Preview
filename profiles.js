@@ -22,8 +22,8 @@
     const data=await api('profiles/list',null,target);if(serial!==sequence||target!==state.target)return;
     state.profiles=data.profiles;const value=select.value;select.replaceChildren();for(const profile of data.profiles){const option=document.createElement('option');option.value=profile.id;option.textContent=profile.name;select.append(option);}select.value=value||'vanilla';
   }
-  async function loadCatalog(id,serial,target=state.target){
-    const catalog=await api('catalog?profile='+encodeURIComponent(id),null,target);if(serial!==sequence||target!==state.target)return;
+  async function loadCatalog(id,serial,target=state.target,live=false){
+    const catalog=await api('catalog?profile='+encodeURIComponent(id)+(live?'&live=true':''),null,target);if(serial!==sequence||target!==state.target)return;
     const preset=state.selection.id===id&&state.selection.target===target?state.selection.worldPreset:'minecraft:normal';
     const presets=catalog.world_presets||['minecraft:normal'];$('worldPreset').replaceChildren();for(const id of presets){const option=document.createElement('option');option.value=id;option.textContent=id;$('worldPreset').append(option);}
     $('worldPreset').value=presets.includes(preset)?preset:presets.includes('minecraft:normal')?'minecraft:normal':presets[0];$('worldPresetField').hidden=presets.length<2;
@@ -68,6 +68,10 @@
   $('worldPreset').addEventListener('change',()=>{state.selection.worldPreset=$('worldPreset').value;remembered.set(state.target,{...state.selection});showAccuracy();window.dispatchEvent(new CustomEvent('wge:profile-selected'));});
   state.validate=async result=>{
     if(state.ready)await state.ready;if(state.unavailableReference)throw new Error('Project modpack is unavailable; import it or use Minecraft + WGE before applying');
+    const previous={...state.selection},serial=++sequence;
+    await loadCatalog(previous.id,serial,previous.target,true);
+    if(serial!==sequence || previous.target!==state.selection.target || previous.id!==state.selection.id || previous.worldPreset!==state.selection.worldPreset)
+      throw new Error('Generation profile changed; apply again');
     const profile={...state.selection};if(result.target&&result.target!==profile.target)throw new Error('Minecraft version changed; apply again');
     const config=WgeDocument.attach(JSON.parse(result.metadataText),result.paintText);
     const request='{"seed":'+JSON.stringify(result.seed)+',"config":'+config+',"generation_version":'+(JSON.parse(result.metadataText).generation_version||3)+',"coast_revision":3,"target":'+JSON.stringify(profile.target)+',"profile":'+JSON.stringify(profile.id)+',"world_preset":'+JSON.stringify(profile.worldPreset)+',"expected_resources":'+JSON.stringify(profile.fingerprint)+'}';

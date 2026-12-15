@@ -81,3 +81,29 @@ test('Forge profile import is available only when the selected runtime advertise
  const selected=await h.state.validate({...exported(),target:target.id});assert.equal(selected.target,target.id);assert.equal(selected.id,'supported-bop');
  assert.ok(h.requests.some(request=>request.url.includes('catalog?profile=supported-bop')&&request.url.includes('target=forge-1.20.1')));
 });
+
+ test('applying refreshes a stale catalog fingerprint before opening the session', async()=>{
+ const h=harness();await h.state.ready;
+ h.hook(url=>url.includes('catalog?')&&url.includes('live=true')?Promise.resolve({ok:true,json:async()=>({resources:'rebuilt-resources',biomes:[],climates:[],world_presets:['minecraft:normal']})}):null);
+ const applied=await h.state.validate(exported());
+ assert.equal(applied.fingerprint,'rebuilt-resources');
+ assert.equal(JSON.parse(h.requests.findLast(r=>r.url==='/api/session').body).expected_resources,'rebuilt-resources');
+ });
+
+ test('a version change during the live catalog prevents an obsolete session', async()=>{
+ const h=harness();await h.state.ready;let release;
+ h.hook(url=>url.includes('live=true')?new Promise(resolve=>release=resolve):null);
+ const pending=h.state.validate(exported());await new Promise(setImmediate);
+ h.get('minecraftVersion').value='forge-1.20.1';h.get('minecraftVersion').listeners.change();await h.state.ready;
+ release({ok:true,json:async()=>({resources:'obsolete',biomes:[],climates:[]})});
+ await assert.rejects(pending,/profile changed/);
+ assert.equal(h.state.selection.target,'forge-1.20.1');
+ assert.equal(h.requests.filter(r=>r.url==='/api/session').length,0);
+ });
+ test('a failed live catalog preserves the selection and does not create a session', async()=>{
+ const h=harness();await h.state.ready;const previous={...h.state.selection};
+ h.hook(url=>url.includes('live=true')?Promise.resolve({ok:false,json:async()=>({error:'Runtime unavailable'})}):null);
+ await assert.rejects(h.state.validate(exported()),/Runtime unavailable/);
+ assert.deepEqual({...h.state.selection},previous);
+ assert.equal(h.requests.filter(r=>r.url==='/api/session').length,0);
+ });

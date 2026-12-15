@@ -1,3 +1,4 @@
+
 /* Geometry for axis-aligned selection guides. Generation uses the shared mask implementation. */
 (function(root){
   function geometry(entry){
