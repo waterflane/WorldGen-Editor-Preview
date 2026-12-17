@@ -21,10 +21,10 @@ test('world image cache restores distant areas, draws fine detail last and bound
 function app(info){
  const elements=new Map(),frames=[],timers=new Map(),messages=[],workers=[];let timerId=0;
  const context=new Proxy({},{get:(o,k)=>o[k]||(()=>{})});
- function element(){return {value:'',checked:false,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},listeners:{},
+ function element(){return {value:'',checked:false,offsetWidth:120,offsetHeight:40,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},listeners:{},
   addEventListener(name,fn){this.listeners[name]=fn},appendChild(){},setPointerCapture(){},releasePointerCapture(){},
   getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}),getContext:()=>context};}
- const document={querySelector(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element};
+ const document={querySelector(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},getElementById(id){return document.querySelector('#'+id)},createElement:element};
  const sandbox={document,WgeMask:require('../mask-core.js'),WgeTileCache:require('../tile-cache.js'),WgeDocument:require('../document-format.js'),
   WgeRenderer:require('../render-core.js'),Worker:class{constructor(url){this.url=url;this.handlers={};workers.push(this)}addEventListener(type,fn){this.handlers[type]=fn}postMessage(m){messages.push(m)}},
   window:{addEventListener(){}},location:{protocol:info?'http:':'file:',search:''},performance,URLSearchParams,
@@ -128,3 +128,28 @@ test('a coast-aware runtime without the natural coast revision is rejected',asyn
  const source=ui.elements.get('#mapSource');source.value='biomes';source.listeners.change();ui.flush();
  assert.equal(ui.messages.filter(m=>m.source==='biomes'&&!m.cancelOnly).at(-1).backendAvailable,false);
  });
+
+test('biome preview displays height in HUD coords and hover tooltip',async()=>{
+ const ui=app({protocol:4,targets:[{id:'neoforge-1.21.1',ready:true,supported_generation_versions:[1,2,3,4,5],capabilities:['painted_map_v1','profiles_v1','climate_selections_v1','climate_filter_v2','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1']}]});
+ await new Promise(setImmediate);
+ const worker=ui.workers[0],canvas=ui.elements.get('#previewCanvas'),coords=ui.elements.get('#coords'),tooltip=ui.elements.get('#biomeTooltip'),heightMode=ui.elements.get('#heightMode'),source=ui.elements.get('#mapSource');
+ heightMode.value='surface';source.value='biomes';source.listeners.change();ui.flush();
+ const req=ui.messages.filter(m=>m.source==='biomes'&&!m.cancelOnly).at(-1);
+ const indices=new Uint16Array(4),heights=new Int16Array(4);
+ indices[0]=0;heights[0]=74;indices[1]=1;heights[1]=-32768;indices[2]=0;heights[2]=74;indices[3]=0;heights[3]=74;
+ worker.handlers.message({data:{id:req.id,exact:true,interactive:false,cssWidth:800,cssHeight:600,width:2,height:2,view:req.view,visualTiles:[],palette:['minecraft:plains','minecraft:deep_ocean'],biomesBuffer:indices.buffer,heightsBuffer:heights.buffer}});
+ const expectedCenter=`x ${Math.round(req.view.x)}, y 74, z ${Math.round(req.view.z)}`;
+ assert.equal(coords.textContent,expectedCenter);
+ canvas.listeners.pointermove({offsetX:100,offsetY:100,clientX:100,clientY:100,pointerType:'mouse'});
+ assert.match(coords.textContent,/, y 74, z /);
+ assert.equal(tooltip.hidden,false);assert.match(tooltip.textContent,/minecraft:plains · Y 74/);
+ canvas.listeners.pointermove({offsetX:600,offsetY:100,clientX:600,clientY:100,pointerType:'mouse'});
+ assert.match(coords.textContent,/, y —, z /);
+ assert.match(tooltip.textContent,/minecraft:deep_ocean · Y —/);
+ heightMode.value='64';
+ canvas.listeners.pointermove({offsetX:600,offsetY:100,clientX:600,clientY:100,pointerType:'mouse'});
+ assert.match(coords.textContent,/, y 64, z /);
+ assert.match(tooltip.textContent,/minecraft:deep_ocean · Y 64/);
+ canvas.listeners.pointerleave();
+ assert.equal(tooltip.hidden,true);assert.equal(coords.textContent,expectedCenter);
+});

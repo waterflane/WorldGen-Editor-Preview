@@ -182,8 +182,8 @@ canvas.addEventListener("pointerdown", (event) => {
 
 canvas.addEventListener("pointermove", (event) => {
   const world = screenToWorld(event.offsetX, event.offsetY);
-  coords.textContent = `x ${Math.round(world.x)}, z ${Math.round(world.z)}`;
   hoveredPoint=event.pointerType==="touch" ? null : {x:event.clientX,y:event.clientY};
+  updatePreviewCoords(world);
   updateBiomeTooltip();
   if (!pointer.down) return;
   view.x = pointer.startX - (event.clientX - pointer.x) * view.blocksPerPixel;
@@ -202,6 +202,7 @@ canvas.addEventListener("pointercancel", () => {
   pointer.down = false;
   hoveredPoint=null;
   biomeTooltip.hidden=true;
+  updatePreviewCoords();
   canvas.classList.remove("dragging");
   endInteractionSoon(0);
 });
@@ -209,6 +210,7 @@ canvas.addEventListener("pointercancel", () => {
 canvas.addEventListener("pointerleave", () => {
   hoveredPoint=null;
   biomeTooltip.hidden=true;
+  updatePreviewCoords();
 });
 
 canvas.addEventListener("wheel", (event) => {
@@ -280,6 +282,7 @@ function endInteractionSoon(delay=120) {
     if(pointer.down)return;
     isInteracting = false;
     canvas.dataset.interacting="false";
+    updatePreviewCoords();
     updateBiomeTooltip();
     requestRender("final");
   }, delay);
@@ -366,6 +369,7 @@ function handleWorkerMessage(event) {
       canvas.dataset.cachedTiles=String(visualCache.size());
       lastRenderedView={...message.view};
       drawDragPreview();
+      updatePreviewCoords();
       updateBiomeTooltip();
       updateRenderLabels(message.exact, "worker", message.interactive);
       canvas.dataset.firstFrameMs=String(firstFrameElapsedMs);
@@ -416,23 +420,63 @@ function clearRenderedMap(){
   fillPreviewBackground();
 }
 
+function sampleBiomeAt(clientX, clientY){
+  if(!lastBiomeMap || !lastBiomeMap.heights || pointer.down || isInteracting ||
+      lastRenderedView?.x!==view.x || lastRenderedView?.z!==view.z ||
+      lastRenderedView?.blocksPerPixel!==view.blocksPerPixel)return null;
+  const rect=canvas.getBoundingClientRect();
+  const x=clientX-rect.left,y=clientY-rect.top;
+  if(rect.width<=0 || rect.height<=0 || x<0 || y<0 || x>=rect.width || y>=rect.height)return null;
+  const px=Math.min(lastBiomeMap.width-1,Math.max(0,Math.floor(x/rect.width*lastBiomeMap.width)));
+  const py=Math.min(lastBiomeMap.height-1,Math.max(0,Math.floor(y/rect.height*lastBiomeMap.height)));
+  const idx=py*lastBiomeMap.width+px;
+  const id=lastBiomeMap.palette[lastBiomeMap.indices[idx]];
+  const rawY=lastBiomeMap.heights[idx];
+  const height=Number.isFinite(rawY) && rawY!==-32768 ? rawY : (heightMode.value!=='surface' ? Number(heightMode.value) : null);
+  return {x,y,rect,id,height};
+}
+
+function sampleCenterHeight(){
+  if(!lastBiomeMap || !lastBiomeMap.heights ||
+      lastRenderedView?.x!==view.x || lastRenderedView?.z!==view.z ||
+      lastRenderedView?.blocksPerPixel!==view.blocksPerPixel){
+    return heightMode.value!=='surface' && mapSource.value==='biomes' ? Number(heightMode.value) : null;
+  }
+  const px=Math.floor(lastBiomeMap.width/2),py=Math.floor(lastBiomeMap.height/2);
+  const rawY=lastBiomeMap.heights[py*lastBiomeMap.width+px];
+  return Number.isFinite(rawY) && rawY!==-32768 ? rawY : (heightMode.value!=='surface' ? Number(heightMode.value) : null);
+}
+
+function formatCoords(worldX, worldZ, height){
+  if(mapSource.value==='biomes' && lastBiomeMap){
+    const yPart=Number.isFinite(height) ? String(height) : '—';
+    return `x ${Math.round(worldX)}, y ${yPart}, z ${Math.round(worldZ)}`;
+  }
+  return `x ${Math.round(worldX)}, z ${Math.round(worldZ)}`;
+}
+
+function updatePreviewCoords(world){
+  if(hoveredPoint){
+    const rect=canvas.getBoundingClientRect();
+    const w=world || screenToWorld(hoveredPoint.x-rect.left, hoveredPoint.y-rect.top);
+    const sample=sampleBiomeAt(hoveredPoint.x, hoveredPoint.y);
+    coords.textContent=formatCoords(w.x, w.z, sample ? sample.height : null);
+  }else{
+    coords.textContent=formatCoords(view.x, view.z, sampleCenterHeight());
+  }
+}
+
 function updateBiomeTooltip(){
   biomeTooltip.hidden=true;
-  if(!hoveredPoint || !lastBiomeMap || pointer.down || isInteracting ||
-      lastRenderedView?.x!==view.x || lastRenderedView?.z!==view.z ||
-      lastRenderedView?.blocksPerPixel!==view.blocksPerPixel)return;
-  const rect=canvas.getBoundingClientRect();
-  const x=hoveredPoint.x-rect.left,y=hoveredPoint.y-rect.top;
-  if(x<0 || y<0 || x>=rect.width || y>=rect.height)return;
-  const px=Math.floor(x/rect.width*lastBiomeMap.width),py=Math.floor(y/rect.height*lastBiomeMap.height);
-  const id=lastBiomeMap.palette[lastBiomeMap.indices[py*lastBiomeMap.width+px]];
-  if(!id)return;
-  const biome=window.WgeProfiles?.biomes?.get(id);
-  biomeTooltip.textContent=(biome?.name||id.split(':').pop().replaceAll('_',' '))+' · '+(biome?.source||id.split(':')[0])+'\n'+id;
+  const sample=hoveredPoint ? sampleBiomeAt(hoveredPoint.x, hoveredPoint.y) : null;
+  if(!sample || !sample.id)return;
+  const biome=window.WgeProfiles?.biomes?.get(sample.id);
+  const yText=Number.isFinite(sample.height) ? `Y ${sample.height}` : 'Y —';
+  biomeTooltip.textContent=(biome?.name||sample.id.split(':').pop().replaceAll('_',' '))+' · '+(biome?.source||sample.id.split(':')[0])+'\n'+sample.id+' · '+yText;
   biomeTooltip.hidden=false;
   const width=biomeTooltip.offsetWidth,height=biomeTooltip.offsetHeight;
-  const left=x+14+width<=rect.width-8 ? x+14 : x-width-14;
-  const top=y+18+height<=rect.height-8 ? y+18 : y-height-14;
+  const left=sample.x+14+width<=sample.rect.width-8 ? sample.x+14 : sample.x-width-14;
+  const top=sample.y+18+height<=sample.rect.height-8 ? sample.y+18 : sample.y-height-14;
   biomeTooltip.style.left=`${Math.max(8,left)}px`;
   biomeTooltip.style.top=`${Math.max(8,top)}px`;
 }
