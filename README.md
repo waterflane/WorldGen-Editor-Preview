@@ -4,7 +4,7 @@
 
 # WorldGen Editor Preview
 
-**Visual map editor and exact Java biome/height previewer for [WorldGen Editor](https://github.com/waterflane/WorldGen-Editor) (`0.4.0-b1`).**
+**Visual map editor and exact Java biome/height previewer for [WorldGen Editor](https://github.com/waterflane/WorldGen-Editor) (`0.4.0`).**
 
 [![Protocol](https://img.shields.io/badge/Preview%20Protocol-4-blue?style=flat-square)](#start-the-java-preview)
 [![Targets](https://img.shields.io/badge/Targets-1.21.1%20NeoForge%20%7C%201.20.1%20Forge-orange?style=flat-square)](#start-the-java-preview)
@@ -19,7 +19,7 @@
   <img src="docs/images/preview-painting-layers.png" alt="Painting separate land and ocean layers on Map canvas" width="49%">
 </p>
 
-## Key Capabilities (`0.4.0-b1`)
+## Key Capabilities (`0.4.0`)
 
 - **Multi-Version Java Backend (`Protocol 4`)** — Switch seamlessly between **`1.21.1 · NeoForge`** and **`1.20.1 · Forge`** inside **Map settings**.
 - **Separate Land & Ocean Brush Layers** — Paint land (`B`) into **`Painted land`** (`painted_map`) and ocean (`E`) into **`Painted ocean`** (`painted_ocean`). Ocean brushes render with an opaque teal fill and cyan edge over any underlying island without producing open-water halos.
