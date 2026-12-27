@@ -1,88 +1,70 @@
 ﻿const DEFAULT_CONFIG = {
-  enabled: true,
-  outer_ocean: "minecraft:deep_ocean",
-  entries: [
-    { type: "island", name: "Spawn Island", x: 0, z: 0, radius: 880, shape_power: 2.2, roughness: 0.18, shore_width: 0.18, temperature: "temperate", biome_patch_size: 768, exclude_biomes: ["minecraft:desert", "minecraft:savanna"], noise: { seed: "spawn" } },
-    {
-      type: "ocean",
-      name: "Central Strait",
-      x: 360,
-      z: 80,
-      radius_x: 230,
-      radius_z: 980,
-      rotation: 24,
-      shape_power: 1.35,
-      roughness: 0.18,
-      shore_width: 0.22,
-      temperature: "standard",
-      biome_patch_size: 1024,
-      noise: { seed: "central_strait", scale: 3.4 },
-    },
-    {
-      type: "island",
-      name: "Eastern Highlands",
-      x: 1500,
-      z: -430,
-      radius: 620,
-      stretch_x: 1.12,
-      stretch_z: 1.32,
-      rotation: 18,
-      shape_power: 2.8,
-      roughness: 0.2,
-      noise: { seed: "east_highlands", scale: 3.6 },
-    },
-    {
-      type: "archipelago",
-      name: "Western Archipelago",
-      x: -1700,
-      z: 720,
-      radius: 1100,
-      count: 16,
-      min_radius: 90,
-      max_radius: 250,
-      spread: 0.88,
-      spacing: 1.15,
-      min_stretch: 0.7,
-      max_stretch: 1.65,
-      min_shape_power: 1.2,
-      max_shape_power: 3.7,
-      roughness: 0.22,
-      shore_width: 0.17,
-      temperature: "warm",
-      biome_patch_size: 1024,
-      exclude_biomes: ["#minecraft:is_badlands"],
-      noise: { seed: "western_archipelago" },
-    },
-  ],
+    "outer_ocean":  "minecraft:deep_ocean",
+    "entries":  [
+                    {
+                        "type":  "archipelago",
+                        "name":  "Spawn Archipelago",
+                        "x":  0,
+                        "z":  0,
+                        "radius":  1450,
+                        "count":  24,
+                        "min_radius":  75,
+                        "max_radius":  260,
+                        "spread":  0.95,
+                        "spacing":  1.08,
+                        "min_stretch":  0.65,
+                        "max_stretch":  1.75,
+                        "min_shape_power":  1.2,
+                        "max_shape_power":  3.8,
+                        "roughness":  0.22,
+                        "shore_width":  0.18,
+                        "temperature":  "standard",
+                        "biome_patch_size":  768,
+                        "noise":  {
+                                      "seed":  "spawn_archipelago"
+                                  }
+                    },
+                    {
+                        "type":  "island",
+                        "name":  "Northern Island",
+                        "x":  1600,
+                        "z":  -1350,
+                        "radius":  420,
+                        "stretch_x":  1.4,
+                        "stretch_z":  0.82,
+                        "rotation":  -28,
+                        "shape_power":  2.3,
+                        "roughness":  0.2,
+                        "noise":  {
+                                      "seed":  "north_island"
+                                  }
+                    },
+                    {
+                        "type":  "island",
+                        "name":  "Southern Island",
+                        "x":  -1500,
+                        "z":  1450,
+                        "radius":  470,
+                        "stretch_x":  0.9,
+                        "stretch_z":  1.45,
+                        "rotation":  18,
+                        "shape_power":  2.6,
+                        "roughness":  0.2,
+                        "noise":  {
+                                      "seed":  "south_island"
+                                  }
+                    }
+                ]
 };
 
-const DEFAULT_AMPLITUDES = [1.0, 0.78, 0.55, 0.34];
-const DEFAULT_NOISE_SCALE = 3.2;
-const DEFAULT_FIRST_OCTAVE = -1;
-const DEFAULT_MULTIPLIER = 1.0;
-const DEFAULT_NOISE_STRENGTH = 0.18;
-const DEFAULT_EDGE_WIDTH = 0.16;
-const DEFAULT_SHAPE_POWER = 2.0;
-const MIN_SHAPE_POWER = 0.75;
-const MAX_SHAPE_POWER = 8.0;
-const DEFAULT_ARCHIPELAGO_COUNT = 12;
-const DEFAULT_ARCHIPELAGO_SPREAD = 0.9;
-const DEFAULT_ARCHIPELAGO_SPACING = 1.2;
-const DEFAULT_ARCHIPELAGO_MIN_STRETCH = 0.65;
-const DEFAULT_ARCHIPELAGO_MAX_STRETCH = 1.6;
-const DEFAULT_ARCHIPELAGO_MIN_SHAPE_POWER = 1.2;
-const DEFAULT_ARCHIPELAGO_MAX_SHAPE_POWER = 3.8;
-const FULL_OCEAN_MASK = 0.30;
-const LAND_MASK = 0.58;
-const BEACH_START_MASK = 0.50;
-const BEACH_END_MASK = 0.56;
-const DEEP_OCEAN_MASK = 0.08;
-const SPATIAL_CELL_SIZE = 512;
-
+const {parseConfig, parseSeed, clamp, FULL_OCEAN_MASK, LAND_MASK, BEACH_START_MASK, DEEP_OCEAN_MASK}=WgeMask;
 const canvas = document.querySelector("#previewCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
-const renderBufferCanvas = document.createElement("canvas");
-const renderBufferCtx = renderBufferCanvas.getContext("2d", { alpha: false });
+const visualCache=WgeTileCache.create(tile=>{
+  const image=document.createElement("canvas");image.width=tile.size;image.height=tile.size;
+  image.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(tile.buffer),tile.size,tile.size),0,0);
+  return image;
+});
 const jsonInput = document.querySelector("#jsonInput");
 const seedInput = document.querySelector("#seedInput");
 const fileInput = document.querySelector("#fileInput");
@@ -96,25 +78,52 @@ const labelsToggle = document.querySelector("#labelsToggle");
 const thresholdToggle = document.querySelector("#thresholdToggle");
 const childLabelsToggle = document.querySelector("#childLabelsToggle");
 const qualitySelect = document.querySelector("#qualitySelect");
+const biomeTooltip=document.querySelector("#biomeTooltip");
+let lastBiomeMap=null;
+let hoveredPoint=null;
 
+const fallbackRenderer = WgeRenderer.create();
 let compiled = [];
 let config = DEFAULT_CONFIG;
 let worldSeed = 0n;
 let view = { x: 0, z: 0, blocksPerPixel: 8 };
 let pointer = { down: false, x: 0, y: 0, startX: 0, startZ: 0 };
 let renderQueued = false;
-let renderExactNoise = false;
+let renderExactNoise = true;
+let appliedConfigText = "", appliedSeedText = "";
+let appliedPaintText=null,appliedOceanPaintText=null,appliedPaintBounds=null,documentWorker=null,documentSequence=0;
+const mapSource = document.querySelector("#mapSource");
+const heightMode = document.querySelector("#heightMode");
+const reliefToggle = document.querySelector("#reliefToggle");
+let backendAvailable = false;
+let backendError = "Start the local Java preview and open its URL to view biomes";
+let renderIdentity = "";
+let appliedProfile={id:"vanilla",worldPreset:"minecraft:normal",fingerprint:""};
+function updateModeControls(){
+  const java=mapSource.value==="biomes";
+  heightMode.disabled=!java;reliefToggle.disabled=!java||heightMode.value!=="surface";thresholdToggle.disabled=java;
+}
+updateModeControls();
+for (const input of [mapSource,heightMode,reliefToggle]) input.addEventListener("change",()=>{updateModeControls();requestRender();});
+if (location.protocol !== "file:") fetch("/api/info").then(r=>r.json()).then(info=>{
+  const required=['painted_map_v1','ocean_temperature_v1','island_outline_v1','coast_profile_v1','natural_coast_v1','climate_selections_v1','climate_filter_v2'];
+  backendAvailable=info.protocol===4&&info.targets?.some(target=>target.ready&&[1,2,3,4,5].every(version=>target.supported_generation_versions?.includes(version))&&required.every(cap=>target.capabilities?.includes(cap)));
+  if(!backendAvailable)backendError="Java preview version mismatch: prepare the updated protocol 4 launcher and runtime with ocean temperature, coast profiles, natural coast and climate filter support";
+  if(backendAvailable){mapSource.value="biomes";updateModeControls();requestRender();}
+}).catch(()=>{});
 let renderWorker = null;
 let renderSequence = 0;
 let latestRenderSequence = 0;
 let workerBusy = false;
 let pendingWorkerMessage = null;
 let lastRenderElapsedMs = 0;
+let renderStartedAt = 0;
+let firstFrameElapsedMs = null;
 let lastRenderedView = null;
-let lastRenderedSize = null;
 let isInteracting = false;
+let previewPaused=false;
+let applyingEditor=false;
 let idleRenderTimer = 0;
-let renderMode = "final";
 
 if (typeof Worker !== "undefined") {
   try {
@@ -137,7 +146,7 @@ fitToIslands();
 document.querySelector("#applyButton").addEventListener("click", applyConfig);
 document.querySelector("#loadDefaultButton").addEventListener("click", () => {
   jsonInput.value = JSON.stringify(DEFAULT_CONFIG, null, 2);
-  applyConfig();
+  applyConfig(true);
   fitToIslands();
 });
 document.querySelector("#fitButton").addEventListener("click", fitToIslands);
@@ -153,14 +162,12 @@ thresholdToggle.addEventListener("change", requestRender);
 childLabelsToggle.addEventListener("change", requestRender);
 qualitySelect.addEventListener("change", () => requestRender("final"));
 
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-  jsonInput.value = await file.text();
-  applyConfig();
-  fitToIslands();
-  fileInput.value = "";
+fileInput.addEventListener("change",async()=>{
+  const file=fileInput.files[0];fileInput.value="";if(!file)return;
+  try{if(file.size>32*1024*1024)throw new Error('File exceeds 32 MiB');applyConfig(true,await file.text());}
+  catch(error){setState(error.message,true);}
 });
+document.querySelector('#clearPaintButton').addEventListener('click',()=>applyConfig(true));
 
 canvas.addEventListener("pointerdown", (event) => {
   beginInteraction();
@@ -175,11 +182,12 @@ canvas.addEventListener("pointerdown", (event) => {
 
 canvas.addEventListener("pointermove", (event) => {
   const world = screenToWorld(event.offsetX, event.offsetY);
-  coords.textContent = `x ${Math.round(world.x)}, z ${Math.round(world.z)}`;
+  hoveredPoint=event.pointerType==="touch" ? null : {x:event.clientX,y:event.clientY};
+  updatePreviewCoords(world);
+  updateBiomeTooltip();
   if (!pointer.down) return;
   view.x = pointer.startX - (event.clientX - pointer.x) * view.blocksPerPixel;
   view.z = pointer.startZ - (event.clientY - pointer.y) * view.blocksPerPixel;
-  drawDragPreview();
   requestRender("interactive");
 });
 
@@ -187,13 +195,22 @@ canvas.addEventListener("pointerup", (event) => {
   pointer.down = false;
   canvas.classList.remove("dragging");
   canvas.releasePointerCapture(event.pointerId);
-  endInteractionSoon();
+  endInteractionSoon(0);
 });
 
 canvas.addEventListener("pointercancel", () => {
   pointer.down = false;
+  hoveredPoint=null;
+  biomeTooltip.hidden=true;
+  updatePreviewCoords();
   canvas.classList.remove("dragging");
-  endInteractionSoon();
+  endInteractionSoon(0);
+});
+
+canvas.addEventListener("pointerleave", () => {
+  hoveredPoint=null;
+  biomeTooltip.hidden=true;
+  updatePreviewCoords();
 });
 
 canvas.addEventListener("wheel", (event) => {
@@ -211,429 +228,126 @@ canvas.addEventListener("wheel", (event) => {
 
 window.addEventListener("resize", requestRender);
 
-function applyConfig() {
+function applyConfig(replacePaint=false,text=jsonInput.value) {
+  const sequence=++documentSequence;
   try {
-    config = JSON.parse(jsonInput.value);
-    worldSeed = parseSeed(seedInput.value);
-    compiled = parseConfig(config, worldSeed);
-    renderIslandList();
-    setState(config.enabled === false ? "disabled" : "ready", false);
-    requestRender();
-  } catch (error) {
-    setState(error.message, true);
-  }
-}
-
-function parseConfig(input, seed) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("Root must be an object");
-  }
-  if (!Array.isArray(input.entries)) {
-    throw new Error("entries must be an array");
-  }
-
-  const compiledEntries = [];
-  const landShapes = [];
-  const oceanShapes = [];
-  const sourceSummaries = [];
-
-  input.entries.forEach((entry, index) => {
-    const parsed = parseEntry(entry, index, seed);
-    if (parsed.type === "archipelago") {
-      const children = compileArchipelago(parsed, seed);
-      compiledEntries.push(...children);
-      landShapes.push(...children);
-      sourceSummaries.push({ ...parsed, childCount: children.length });
-    } else {
-      compiledEntries.push(parsed);
-      if (parsed.type === "ocean") oceanShapes.push(parsed);
-      else landShapes.push(parsed);
-      sourceSummaries.push({ ...parsed, childCount: 0 });
-    }
-  });
-
-  compiledEntries.landShapes = landShapes;
-  compiledEntries.oceanShapes = oceanShapes;
-  compiledEntries.landGrid = buildSpatialGrid(landShapes);
-  compiledEntries.oceanGrid = buildSpatialGrid(oceanShapes);
-  compiledEntries.sourceSummaries = sourceSummaries;
-  return compiledEntries;
-}
-
-function parseEntry(entry, index, seed) {
-  const path = `entries[${index}]`;
-  const name = stringValue(entry.name, `island_${index + 1}`);
-  const type = parseEntryType(stringValue(entry.type, "island"), path);
-  const noise = entry.noise && typeof entry.noise === "object" ? entry.noise : {};
-  const radius = positiveNumber(entry.radius ?? entry.size, -1, `${path}.radius`);
-  const radiusX = positiveNumber(entry.radius_x ?? entry.x_divisor, radius, `${path}.radius_x`);
-  const radiusZ = positiveNumber(entry.radius_z ?? entry.z_divisor, radius, `${path}.radius_z`);
-  if (radiusX <= 0 || radiusZ <= 0) {
-    throw new Error(`${path} must define radius or both radius_x and radius_z`);
-  }
-
-  const centerX = finiteNumber(entry.x ?? entry.center_x, `${path}.x`);
-  const centerZ = finiteNumber(entry.z ?? entry.center_z, `${path}.z`);
-  const stretchX = positiveNumber(entry.stretch_x, 1, `${path}.stretch_x`);
-  const stretchZ = positiveNumber(entry.stretch_z, 1, `${path}.stretch_z`);
-  const amplitudes = Array.isArray(noise.amplitudes) ? noise.amplitudes.map((value, amplitudeIndex) => {
-    const parsed = finiteNumber(value, `${path}.noise.amplitudes[${amplitudeIndex}]`);
-    if (parsed < 0) throw new Error(`${path}.noise.amplitudes[${amplitudeIndex}] must be >= 0`);
-    return parsed;
-  }) : DEFAULT_AMPLITUDES;
-  if (!amplitudes.length) throw new Error(`${path}.noise.amplitudes must not be empty`);
-
-  const rotation = finiteNumber(entry.rotation ?? entry.rotation_degrees ?? 0, `${path}.rotation`);
-  const radians = rotation * Math.PI / 180;
-  const noiseSeed = stringValue(noise.seed, name);
-  const xDivisor = radiusX * stretchX;
-  const zDivisor = radiusZ * stretchZ;
-  const clusterRadius = Math.max(xDivisor, zDivisor);
-  const minRadius = type === "archipelago" ? positiveNumber(entry.min_radius, clusterRadius * 0.08, `${path}.min_radius`) : 0;
-  const maxRadius = type === "archipelago" ? positiveNumber(entry.max_radius, clusterRadius * 0.18, `${path}.max_radius`) : 0;
-  if (type === "archipelago" && minRadius > maxRadius) throw new Error(`${path}.min_radius must be <= max_radius`);
-  const minStretch = type === "archipelago" ? positiveNumber(entry.min_stretch, DEFAULT_ARCHIPELAGO_MIN_STRETCH, `${path}.min_stretch`) : 0;
-  const maxStretch = type === "archipelago" ? positiveNumber(entry.max_stretch, DEFAULT_ARCHIPELAGO_MAX_STRETCH, `${path}.max_stretch`) : 0;
-  if (type === "archipelago" && minStretch > maxStretch) throw new Error(`${path}.min_stretch must be <= max_stretch`);
-  const minShapePower = type === "archipelago" ? rangeNumber(entry.min_shape_power, DEFAULT_ARCHIPELAGO_MIN_SHAPE_POWER, MIN_SHAPE_POWER, MAX_SHAPE_POWER, `${path}.min_shape_power`) : 0;
-  const maxShapePower = type === "archipelago" ? rangeNumber(entry.max_shape_power, DEFAULT_ARCHIPELAGO_MAX_SHAPE_POWER, MIN_SHAPE_POWER, MAX_SHAPE_POWER, `${path}.max_shape_power`) : 0;
-  if (type === "archipelago" && minShapePower > maxShapePower) throw new Error(`${path}.min_shape_power must be <= max_shape_power`);
-
-  const parsed = {
-    type,
-    name,
-    overlap: Boolean(entry.overlap),
-    centerX,
-    centerZ,
-    xDivisor,
-    zDivisor,
-    rotation,
-    cos: Math.cos(radians),
-    sin: Math.sin(radians),
-    shapePower: rangeNumber(entry.shape_power, DEFAULT_SHAPE_POWER, MIN_SHAPE_POWER, MAX_SHAPE_POWER, `${path}.shape_power`),
-    multiplier: positiveNumber(entry.multiplier ?? entry.size_multiplier, DEFAULT_MULTIPLIER, `${path}.multiplier`),
-    noiseStrength: rangeNumber(entry.roughness ?? entry.noise_strength, DEFAULT_NOISE_STRENGTH, 0, 1, `${path}.roughness`),
-    edgeWidth: positiveNumber(entry.shore_width ?? entry.edge_width, DEFAULT_EDGE_WIDTH, `${path}.shore_width`),
-    noise: {
-      seed: noiseSeed,
-      firstOctave: integerNumber(noise.first_octave, DEFAULT_FIRST_OCTAVE, `${path}.noise.first_octave`),
-      scale: positiveNumber(noise.scale, DEFAULT_NOISE_SCALE, `${path}.noise.scale`),
-      amplitudes,
-    },
-    seed: mix(seed, stableStringSeed(noiseSeed)),
-    seed32: hash32(`${seed.toString()}:${noiseSeed}`),
-    exactNoiseCache: new Map(),
-    count: type === "archipelago" ? positiveInteger(entry.count, DEFAULT_ARCHIPELAGO_COUNT, `${path}.count`) : 0,
-    minRadius,
-    maxRadius,
-    spread: type === "archipelago" ? rangeNumber(entry.spread, DEFAULT_ARCHIPELAGO_SPREAD, 0.05, 1, `${path}.spread`) : 0,
-    spacing: type === "archipelago" ? positiveNumber(entry.spacing, DEFAULT_ARCHIPELAGO_SPACING, `${path}.spacing`) : 0,
-    minStretch,
-    maxStretch,
-    minShapePower,
-    maxShapePower,
-  };
-  attachBounds(parsed);
-  return parsed;
-}
-
-function parseEntryType(value, path) {
-  const type = String(value).toLowerCase();
-  if (type === "island" || type === "ocean" || type === "archipelago") return type;
-  throw new Error(`${path}.type must be one of island, ocean, archipelago`);
-}
-
-function sampleMask(blockX, blockZ) {
-  if (config.enabled === false) return 0;
-  let union = 0;
-  let additive = 0;
-  const landCandidates = shapesNear(compiled, "land", blockX, blockZ);
-  for (const island of landCandidates) {
-    if (!containsPoint(island, blockX, blockZ)) continue;
-    const value = sampleIsland(island, blockX, blockZ);
-    if (island.overlap) additive += value;
-    else union = Math.max(union, value);
-  }
-  const land = Math.max(union, additive);
-  if (land <= 0) {
-    return 0;
-  }
-  let ocean = 0;
-  for (const oceanShape of shapesNear(compiled, "ocean", blockX, blockZ)) {
-    if (!containsPoint(oceanShape, blockX, blockZ)) continue;
-    ocean = Math.max(ocean, sampleIsland(oceanShape, blockX, blockZ));
-  }
-  return clamp(Math.min(land, 1 - ocean), 0, 1);
-}
-
-function sampleIsland(island, blockX, blockZ) {
-  const dx = blockX - island.centerX;
-  const dz = blockZ - island.centerZ;
-  const rotatedX = dx * island.cos - dz * island.sin;
-  const rotatedZ = dx * island.sin + dz * island.cos;
-  const normalizedX = rotatedX / island.xDivisor;
-  const normalizedZ = rotatedZ / island.zDivisor;
-  const distance = superellipseDistance(normalizedX, normalizedZ, island.shapePower ?? DEFAULT_SHAPE_POWER);
-  const edgeNoise = normalizedNoise(island, normalizedX * island.noise.scale, normalizedZ * island.noise.scale) * island.noiseStrength;
-  const field = island.multiplier * (1 + edgeNoise) - distance;
-  return smoothstep(-island.edgeWidth, island.edgeWidth, field);
-}
-
-function normalizedNoise(island, x, z) {
-  let sum = 0;
-  let amplitudeSum = 0;
-  let frequency = 2 ** island.noise.firstOctave;
-  for (const amplitude of island.noise.amplitudes) {
-    sum += interpolatedValueNoise(island, x * frequency, z * frequency) * amplitude;
-    amplitudeSum += amplitude;
-    frequency *= 2;
-  }
-  return amplitudeSum === 0 ? 0 : sum / amplitudeSum;
-}
-
-function interpolatedValueNoise(island, x, z) {
-  const x0 = fastFloor(x);
-  const z0 = fastFloor(z);
-  const tx = smoothFraction(x - x0);
-  const tz = smoothFraction(z - z0);
-  const a = valueNoise(island, x0, z0);
-  const b = valueNoise(island, x0 + 1, z0);
-  const c = valueNoise(island, x0, z0 + 1);
-  const d = valueNoise(island, x0 + 1, z0 + 1);
-  return lerp(lerp(a, b, tx), lerp(c, d, tx), tz);
-}
-
-function valueNoise(island, x, z) {
-  if (renderExactNoise) {
-    return exactValueNoise(island, x, z);
-  }
-
-  let mixed = island.seed32 ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(z, 0x85ebca77);
-  mixed ^= mixed >>> 16;
-  mixed = Math.imul(mixed, 0x7feb352d);
-  mixed ^= mixed >>> 15;
-  mixed = Math.imul(mixed, 0x846ca68b);
-  mixed ^= mixed >>> 16;
-  return ((mixed >>> 0) / 4294967295) * 2 - 1;
-}
-
-function exactValueNoise(island, x, z) {
-  const key = `${x},${z}`;
-  const cached = island.exactNoiseCache.get(key);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  if (island.exactNoiseCache.size > 60000) {
-    island.exactNoiseCache.clear();
-  }
-
-  let mixed = island.seed;
-  mixed = mix(mixed, BigInt(x) * 341873128712n);
-  mixed = mix(mixed, BigInt(z) * 132897987541n);
-  const unsigned = BigInt.asUintN(64, mixed);
-  const top53 = Number(unsigned >> 11n);
-  const value = top53 * 2 ** -53 * 2 - 1;
-  island.exactNoiseCache.set(key, value);
-  return value;
-}
-
-function compileArchipelago(entry, seed) {
-  const children = [];
-  const placed = [];
-  const baseSeed = stableStringSeed(entry.noise.seed);
-  const parentRadians = entry.rotation * Math.PI / 180;
-  const parentCos = Math.cos(parentRadians);
-  const parentSin = Math.sin(parentRadians);
-
-  for (let index = 0; index < entry.count; index++) {
-    let accepted = false;
-    for (let attempt = 0; attempt < 64; attempt++) {
-      const attemptSeed = mix(baseSeed, BigInt(index * 4099 + attempt * 131));
-      const angle = randomUnit(attemptSeed, 1n) * Math.PI * 2;
-      const distance = Math.sqrt(randomUnit(attemptSeed, 2n)) * entry.spread;
-      const localX = Math.cos(angle) * distance * entry.xDivisor;
-      const localZ = Math.sin(angle) * distance * entry.zDivisor;
-      const centerX = entry.centerX + localX * parentCos - localZ * parentSin;
-      const centerZ = entry.centerZ + localX * parentSin + localZ * parentCos;
-      const radius = lerp(entry.minRadius, entry.maxRadius, randomUnit(attemptSeed, 3n));
-      const stretch = lerp(entry.minStretch, entry.maxStretch, randomUnit(attemptSeed, 4n));
-      const stretchX = randomUnit(attemptSeed, 5n) < 0.5;
-      const xDivisor = stretchX ? radius * stretch : radius;
-      const zDivisor = stretchX ? radius : radius * stretch;
-      const rotation = randomUnit(attemptSeed, 6n) * 360;
-      const shapePower = lerp(entry.minShapePower, entry.maxShapePower, randomUnit(attemptSeed, 7n));
-      const approximateRadius = Math.max(xDivisor, zDivisor);
-
-      if (!hasSpacingConflict(placed, centerX, centerZ, approximateRadius, entry.spacing)) {
-        const noiseSeed = `${entry.noise.seed}_${index + 1}`;
-        const radians = rotation * Math.PI / 180;
-        children.push({
-          type: "island",
-          name: `${entry.name} ${index + 1}`,
-          overlap: entry.overlap,
-          centerX,
-          centerZ,
-          xDivisor,
-          zDivisor,
-          rotation,
-          cos: Math.cos(radians),
-          sin: Math.sin(radians),
-          shapePower,
-          multiplier: entry.multiplier,
-          noiseStrength: entry.noiseStrength,
-          edgeWidth: entry.edgeWidth,
-          noise: { ...entry.noise, seed: noiseSeed },
-          seed: mix(0n, stableStringSeed(noiseSeed)),
-          seed32: hash32(`0:${noiseSeed}`),
-          exactNoiseCache: new Map(),
+    let seed=parseSeed(seedInput.value);
+    if(seed===null){const bytes=crypto.getRandomValues(new Uint32Array(2));seed=BigInt.asIntN(64,(BigInt(bytes[0])<<32n)|BigInt(bytes[1]));}
+    if(text.length>1048576 || text.includes('"painted_map"') || text.includes('"painted_ocean"')){
+      if(!documentWorker){
+        documentWorker=new Worker('document.worker.js');
+        documentWorker.addEventListener('message',({data})=>{
+          if(data.id!==documentSequence)return;
+          if(data.error){setState(data.error,true);return;}
+          try{commitDocument(data.metadataText,data.seedText,data.paintText,data.oceanPaintText,data.bounds);}catch(error){setState(error.message,true);}
         });
-        attachBounds(children[children.length - 1]);
-        placed.push({ centerX, centerZ, radius: approximateRadius });
-        accepted = true;
-        break;
+        documentWorker.addEventListener('error',event=>setState(`document worker error: ${event.message}`,true));
       }
+      setState('validating map',false);documentWorker.postMessage({id:sequence,text,seed:seed.toString()});return;
     }
-    if (!accepted) return children;
-  }
-  return children;
+    commitDocument(text,seed.toString(),replacePaint===true?null:appliedPaintText,replacePaint===true?null:appliedOceanPaintText,replacePaint===true?null:appliedPaintBounds);
+  } catch(error){setState(error.message,true);}
 }
 
-function attachBounds(shape) {
-  const reach = Math.max(0.1, shape.multiplier * (1 + shape.noiseStrength) + shape.edgeWidth + 0.25);
-  const rx = shape.xDivisor * reach;
-  const rz = shape.zDivisor * reach;
-  const extentX = Math.abs(shape.cos) * rx + Math.abs(shape.sin) * rz;
-  const extentZ = Math.abs(shape.sin) * rx + Math.abs(shape.cos) * rz;
-  shape.bounds = {
-    minX: shape.centerX - extentX,
-    maxX: shape.centerX + extentX,
-    minZ: shape.centerZ - extentZ,
-    maxZ: shape.centerZ + extentZ,
-  };
-  return shape;
-}
-
-function buildSpatialGrid(shapes) {
-  const grid = new Map();
-  for (const shape of shapes) {
-    const bounds = shape.bounds || attachBounds(shape).bounds;
-    const minCellX = Math.floor(bounds.minX / SPATIAL_CELL_SIZE);
-    const maxCellX = Math.floor(bounds.maxX / SPATIAL_CELL_SIZE);
-    const minCellZ = Math.floor(bounds.minZ / SPATIAL_CELL_SIZE);
-    const maxCellZ = Math.floor(bounds.maxZ / SPATIAL_CELL_SIZE);
-    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
-      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
-        const key = `${cellX},${cellZ}`;
-        let bucket = grid.get(key);
-        if (!bucket) {
-          bucket = [];
-          grid.set(key, bucket);
-        }
-        bucket.push(shape);
-      }
-    }
-  }
-  return grid;
-}
-
-function shapesNear(compiledShapes, kind, blockX, blockZ) {
-  const grid = kind === "ocean" ? compiledShapes.oceanGrid : compiledShapes.landGrid;
-  const fallback = kind === "ocean" ? compiledShapes.oceanShapes || [] : compiledShapes.landShapes || compiledShapes;
-  if (!grid) {
-    return fallback;
-  }
-  const bucket = grid.get(`${Math.floor(blockX / SPATIAL_CELL_SIZE)},${Math.floor(blockZ / SPATIAL_CELL_SIZE)}`);
-  if (!bucket || bucket.length === 0) {
-    return [];
-  }
-  return bucket;
-}
-
-function containsPoint(shape, blockX, blockZ) {
-  const bounds = shape.bounds;
-  return !bounds || blockX >= bounds.minX && blockX <= bounds.maxX && blockZ >= bounds.minZ && blockZ <= bounds.maxZ;
-}
-
-function hasSpacingConflict(placed, centerX, centerZ, radius, spacing) {
-  return placed.some((child) => {
-    const dx = centerX - child.centerX;
-    const dz = centerZ - child.centerZ;
-    const minDistance = (radius + child.radius) * spacing;
-    return dx * dx + dz * dz < minDistance * minDistance;
-  });
+function commitDocument(metadataText,seedText,paintText=null,oceanPaintText=null,bounds=null) {
+  const nextDocument=JSON.parse(metadataText),parsed=WgeMask.readDocument(nextDocument),seed=parseSeed(seedText);
+  if(paintText&&parsed.generationVersion<3)throw new Error('Painted maps require generation_version 3');
+  if(oceanPaintText&&parsed.generationVersion<5)throw new Error('Painted oceans require generation_version 5');
+  const nextCompiled=parseConfig(parsed.config,seed);
+  const complete=(paintText||oceanPaintText)?WgeDocument.attach(nextDocument,paintText,oceanPaintText):JSON.stringify(nextDocument);
+  config=parsed.config;worldSeed=seed;compiled=nextCompiled;
+  appliedPaintText=paintText;appliedOceanPaintText=oceanPaintText;appliedPaintBounds=bounds;appliedConfigText=complete;appliedSeedText=seed.toString();
+  jsonInput.value=metadataText;seedInput.value=appliedSeedText;
+  const hasPaint=Boolean(paintText||oceanPaintText);
+  document.querySelector('#paintedLayerNotice').hidden=!hasPaint;document.querySelector('#clearPaintButton').hidden=!hasPaint;
+  if(typeof window.dispatchEvent==='function')window.dispatchEvent(new CustomEvent('wge-preview-applied',{detail:{document:complete,seed:appliedSeedText,view:{...view},fromEditor:applyingEditor}}));
+  renderIslandList();setState(config.enabled===false?'disabled':'ready',false);requestRender();
 }
 
 function beginInteraction() {
+  if(!isInteracting){
+    latestRenderSequence=++renderSequence;
+    if(renderWorker)renderWorker.postMessage({id:latestRenderSequence,cancelOnly:true});
+    else fallbackRenderer.cancel(latestRenderSequence);
+  }
   isInteracting = true;
+  canvas.dataset.interacting="true";
+  biomeTooltip.hidden=true;
   clearTimeout(idleRenderTimer);
 }
 
-function endInteractionSoon() {
+function endInteractionSoon(delay=120) {
   clearTimeout(idleRenderTimer);
   idleRenderTimer = setTimeout(() => {
+    if(pointer.down)return;
     isInteracting = false;
+    canvas.dataset.interacting="false";
+    updatePreviewCoords();
+    updateBiomeTooltip();
     requestRender("final");
-  }, 140);
+  }, delay);
 }
 
-function requestRender(mode = "final") {
-  if (mode === "interactive") {
-    renderMode = "interactive";
-  } else if (!isInteracting) {
-    renderMode = "final";
-  }
+function requestRender() {
+  if(previewPaused)return;
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
-    render();
+    if(previewPaused)return;
+    if(isInteracting){drawDragPreview();setState("cached map",false);}
+    else render();
   });
 }
 
 function render() {
+  const identity=[appliedProfile.target||"neoforge-1.21.1",appliedProfile.id,appliedProfile.fingerprint,appliedProfile.worldPreset,appliedConfigText,appliedSeedText,mapSource.value,heightMode.value,reliefToggle.checked,thresholdToggle.checked].join("\n");
+  if(identity!==renderIdentity){renderIdentity=identity;clearRenderedMap();}
   const rect = canvas.getBoundingClientRect();
-  const requestedQuality = Number(qualitySelect.value) || 0.45;
-  const interactive = renderMode === "interactive" || isInteracting;
-  const quality = interactive ? Math.min(0.20, requestedQuality) : requestedQuality;
-  renderExactNoise = !interactive && requestedQuality >= 0.99;
+  const requestedQuality = Number(qualitySelect.value) || 0.65;
+  const interactive = false;
+  const quality = requestedQuality;
+  const samplingQuality = requestedQuality;
+  renderExactNoise = true;
   const cssWidth = Math.max(1, Math.floor(rect.width));
   const cssHeight = Math.max(1, Math.floor(rect.height));
   const width = Math.max(1, Math.floor(cssWidth * quality));
   const height = Math.max(1, Math.floor(cssHeight * quality));
-  const resized = ensureCanvasSize(cssWidth, cssHeight);
-  if (resized) {
-    drawDragPreview();
-  }
+  ensureCanvasSize(cssWidth, cssHeight);
+  drawDragPreview();
 
+  setState(mapSource.value === "biomes" ? "rendering biomes" : "rendering mask",false);
   if (renderWorker) {
     queueWorkerRender({
       id: ++renderSequence,
-      configText: jsonInput.value,
-      seedText: seedInput.value,
+      configText: appliedConfigText,
+      seedText: appliedSeedText,target:appliedProfile.target||"neoforge-1.21.1",profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,
       view: { ...view },
       width,
       height,
       cssWidth,
       cssHeight,
       quality,
-      exact: renderExactNoise,
+      samplingQuality,
+      exact: true,
+      shores: thresholdToggle.checked,
+      source: mapSource.value,
+      heightMode: heightMode.value,
+      relief: reliefToggle.checked,
+      backendAvailable,
+      backendError,
       interactive,
     });
     return;
   }
 
-  renderOnMainThread(width, height, cssWidth, cssHeight, quality, renderExactNoise);
+  renderOnMainThread(width, height, cssWidth, cssHeight, quality, renderExactNoise, samplingQuality, interactive);
 }
 
 function queueWorkerRender(message) {
-  latestRenderSequence = message.id;
-  if (workerBusy) {
-    pendingWorkerMessage = message;
-    return;
-  }
-
-  workerBusy = true;
+  latestRenderSequence=message.id;
+  startRenderTiming(message.id);
+  workerBusy=true;
   renderWorker.postMessage(message);
 }
 
@@ -643,13 +357,24 @@ function handleWorkerMessage(event) {
 
   if (message.id === latestRenderSequence) {
     if (message.error) {
+      clearRenderedMap();
       setState(message.error, true);
     } else {
-      lastRenderElapsedMs = message.elapsedMs;
+      lastRenderElapsedMs = Math.round(performance.now()-renderStartedAt);
+      firstFrameElapsedMs??=lastRenderElapsedMs;
+      lastBiomeMap=message.biomesBuffer ? {...message,indices:new Uint16Array(message.biomesBuffer),heights:new Int16Array(message.heightsBuffer)} : null;
+      setState(message.interactive ? "refining" : "ready",false);
       ensureCanvasSize(message.cssWidth, message.cssHeight);
-      drawScaledMap(new ImageData(new Uint8ClampedArray(message.buffer), message.width, message.height), message.cssWidth, message.cssHeight, message.view);
-      drawPostRenderOverlays();
+      visualCache.remember(message.visualTiles);
+      canvas.dataset.cachedTiles=String(visualCache.size());
+      lastRenderedView={...message.view};
+      drawDragPreview();
+      updatePreviewCoords();
+      updateBiomeTooltip();
       updateRenderLabels(message.exact, "worker", message.interactive);
+      canvas.dataset.firstFrameMs=String(firstFrameElapsedMs);
+      canvas.dataset.totalMs=String(lastRenderElapsedMs);
+      canvas.dataset.renderComplete=String(!message.interactive);
     }
   }
 
@@ -660,70 +385,112 @@ function handleWorkerMessage(event) {
   }
 }
 
-function renderOnMainThread(width, height, cssWidth, cssHeight, quality, exact) {
-  const started = performance.now();
-  const previousExact = renderExactNoise;
-  renderExactNoise = exact;
-  ctx.imageSmoothingEnabled = false;
-  const image = ctx.createImageData(width, height);
-  const data = image.data;
-  for (let y = 0; y < height; y++) {
-    const blockZ = view.z + (y / quality - cssHeight / 2) * view.blocksPerPixel;
-    for (let x = 0; x < width; x++) {
-      const blockX = view.x + (x / quality - cssWidth / 2) * view.blocksPerPixel;
-      const value = sampleMask(blockX, blockZ);
-      const color = colorForMask(value);
-      const offset = (y * width + x) * 4;
-      data[offset] = color[0];
-      data[offset + 1] = color[1];
-      data[offset + 2] = color[2];
-      data[offset + 3] = 255;
+
+function renderOnMainThread(width,height,cssWidth,cssHeight,quality,exact,samplingQuality=quality,interactive=false) {
+  const message={id:++renderSequence,configText:appliedConfigText,seedText:appliedSeedText,target:appliedProfile.target||"neoforge-1.21.1",profile:appliedProfile.id,profileFingerprint:appliedProfile.fingerprint,worldPreset:appliedProfile.worldPreset,biomeColors:window.WgeProfiles?.colors,view:{...view},width,height,cssWidth,cssHeight,quality,
+    exact:true,shores:thresholdToggle.checked,source:mapSource.value,heightMode:heightMode.value,relief:reliefToggle.checked,backendAvailable,backendError,samplingQuality,interactive};
+  latestRenderSequence=message.id;
+  startRenderTiming(message.id);
+  fallbackRenderer.cancel(message.id);
+  const active=()=>message.id===latestRenderSequence;
+  void(async()=>{
+    let preview;
+    if(message.source==="biomes"&&!interactive){
+      preview=await fallbackRenderer.render({...message,samplingQuality:Math.min(message.quality,32/Math.max(cssWidth,cssHeight))},active,
+        {onProgress:frame=>{if(active())handleWorkerMessage({data:frame});}});
+      if(preview&&active())handleWorkerMessage({data:{...preview,interactive:true}});
     }
-  }
-  renderExactNoise = previousExact;
-  lastRenderElapsedMs = Math.round(performance.now() - started);
-  drawScaledMap(image, cssWidth, cssHeight, { ...view });
-  drawPostRenderOverlays();
-  updateRenderLabels(exact, "main", false);
+    const result=await fallbackRenderer.render(message,active,{preview,onProgress:frame=>{if(active())handleWorkerMessage({data:frame});}});
+    if(result&&active())handleWorkerMessage({data:result});
+  })().catch(error=>{if(active()){clearRenderedMap();setState(error.message,true);}});
 }
 
-function drawScaledMap(image, cssWidth, cssHeight, renderedView) {
-  if (renderBufferCanvas.width !== image.width || renderBufferCanvas.height !== image.height) {
-    renderBufferCanvas.width = image.width;
-    renderBufferCanvas.height = image.height;
-  }
-  renderBufferCtx.imageSmoothingEnabled = false;
-  renderBufferCtx.putImageData(image, 0, 0);
-  lastRenderedView = renderedView ? { ...renderedView } : { ...view };
-  lastRenderedSize = { cssWidth, cssHeight };
-  drawBufferedMap(0, 0);
+function startRenderTiming(id){
+  renderStartedAt=performance.now();firstFrameElapsedMs=null;
+  canvas.dataset.renderId=String(id);
+  canvas.dataset.renderComplete="false";
+  delete canvas.dataset.firstFrameMs;delete canvas.dataset.totalMs;
 }
 
-function drawBufferedMap(offsetX, offsetY) {
-  if (!lastRenderedSize || renderBufferCanvas.width <= 0 || renderBufferCanvas.height <= 0) {
-    return;
-  }
-
-  ctx.imageSmoothingEnabled = false;
+function clearRenderedMap(){
+  lastBiomeMap=null;lastRenderedView=null;visualCache.clear();
+  canvas.dataset.cachedTiles="0";
+  biomeTooltip.hidden=true;statsLabel.textContent="Awaiting map data";
+  coords.textContent=`x ${formatNumber(view.x)}, z ${formatNumber(view.z)}`;
   fillPreviewBackground();
-  ctx.drawImage(renderBufferCanvas, offsetX, offsetY, lastRenderedSize.cssWidth, lastRenderedSize.cssHeight);
+}
+
+function sampleBiomeAt(clientX, clientY){
+  if(!lastBiomeMap || !lastBiomeMap.heights || pointer.down || isInteracting ||
+      lastRenderedView?.x!==view.x || lastRenderedView?.z!==view.z ||
+      lastRenderedView?.blocksPerPixel!==view.blocksPerPixel)return null;
+  const rect=canvas.getBoundingClientRect();
+  const x=clientX-rect.left,y=clientY-rect.top;
+  if(rect.width<=0 || rect.height<=0 || x<0 || y<0 || x>=rect.width || y>=rect.height)return null;
+  const px=Math.min(lastBiomeMap.width-1,Math.max(0,Math.floor(x/rect.width*lastBiomeMap.width)));
+  const py=Math.min(lastBiomeMap.height-1,Math.max(0,Math.floor(y/rect.height*lastBiomeMap.height)));
+  const idx=py*lastBiomeMap.width+px;
+  const id=lastBiomeMap.palette[lastBiomeMap.indices[idx]];
+  const rawY=lastBiomeMap.heights[idx];
+  const height=Number.isFinite(rawY) && rawY!==-32768 ? rawY : (heightMode.value!=='surface' ? Number(heightMode.value) : null);
+  return {x,y,rect,id,height};
+}
+
+function sampleCenterHeight(){
+  if(!lastBiomeMap || !lastBiomeMap.heights ||
+      lastRenderedView?.x!==view.x || lastRenderedView?.z!==view.z ||
+      lastRenderedView?.blocksPerPixel!==view.blocksPerPixel){
+    return heightMode.value!=='surface' && mapSource.value==='biomes' ? Number(heightMode.value) : null;
+  }
+  const px=Math.floor(lastBiomeMap.width/2),py=Math.floor(lastBiomeMap.height/2);
+  const rawY=lastBiomeMap.heights[py*lastBiomeMap.width+px];
+  return Number.isFinite(rawY) && rawY!==-32768 ? rawY : (heightMode.value!=='surface' ? Number(heightMode.value) : null);
+}
+
+function formatCoords(worldX, worldZ, height){
+  if(mapSource.value==='biomes' && lastBiomeMap){
+    const yPart=Number.isFinite(height) ? String(height) : '—';
+    return `x ${Math.round(worldX)}, y ${yPart}, z ${Math.round(worldZ)}`;
+  }
+  return `x ${Math.round(worldX)}, z ${Math.round(worldZ)}`;
+}
+
+function updatePreviewCoords(world){
+  if(hoveredPoint){
+    const rect=canvas.getBoundingClientRect();
+    const w=world || screenToWorld(hoveredPoint.x-rect.left, hoveredPoint.y-rect.top);
+    const sample=sampleBiomeAt(hoveredPoint.x, hoveredPoint.y);
+    coords.textContent=formatCoords(w.x, w.z, sample ? sample.height : null);
+  }else{
+    coords.textContent=formatCoords(view.x, view.z, sampleCenterHeight());
+  }
+}
+
+function updateBiomeTooltip(){
+  biomeTooltip.hidden=true;
+  const sample=hoveredPoint ? sampleBiomeAt(hoveredPoint.x, hoveredPoint.y) : null;
+  if(!sample || !sample.id)return;
+  const biome=window.WgeProfiles?.biomes?.get(sample.id);
+  const yText=Number.isFinite(sample.height) ? `Y ${sample.height}` : 'Y —';
+  biomeTooltip.textContent=(biome?.name||sample.id.split(':').pop().replaceAll('_',' '))+' · '+(biome?.source||sample.id.split(':')[0])+'\n'+sample.id+' · '+yText;
+  biomeTooltip.hidden=false;
+  const width=biomeTooltip.offsetWidth,height=biomeTooltip.offsetHeight;
+  const left=sample.x+14+width<=sample.rect.width-8 ? sample.x+14 : sample.x-width-14;
+  const top=sample.y+18+height<=sample.rect.height-8 ? sample.y+18 : sample.y-height-14;
+  biomeTooltip.style.left=`${Math.max(8,left)}px`;
+  biomeTooltip.style.top=`${Math.max(8,top)}px`;
 }
 
 function fillPreviewBackground() {
-  ctx.fillStyle = "#163f68";
+  ctx.fillStyle = "#30353c";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function drawDragPreview() {
-  if (!lastRenderedView || !lastRenderedSize || view.blocksPerPixel !== lastRenderedView.blocksPerPixel) {
-    fillPreviewBackground();
-    drawPostRenderOverlays();
-    return;
-  }
-
-  const offsetX = (lastRenderedView.x - view.x) / view.blocksPerPixel;
-  const offsetY = (lastRenderedView.z - view.z) / view.blocksPerPixel;
-  drawBufferedMap(offsetX, offsetY);
+  const rect=canvas.getBoundingClientRect();
+  ensureCanvasSize(Math.max(1,Math.floor(rect.width)),Math.max(1,Math.floor(rect.height)));
+  fillPreviewBackground();
+  visualCache.draw(ctx,view,canvas.width,canvas.height);
   drawPostRenderOverlays();
 }
 
@@ -738,23 +505,22 @@ function ensureCanvasSize(width, height) {
 
 function drawPostRenderOverlays() {
   const previousExact = renderExactNoise;
-  renderExactNoise = false;
+  renderExactNoise = true;
   ctx.save();
   drawOverlays(canvas.width, canvas.height);
   ctx.restore();
   renderExactNoise = previousExact;
 }
 
-function updateRenderLabels(exact, engine, interactive) {
+function updateRenderLabels() {
   zoomLabel.textContent = `1 px = ${formatNumber(view.blocksPerPixel)} blocks`;
-  const structures = (compiled.sourceSummaries || compiled).length;
-  const childCount = compiled.length - structures;
-  const quality = interactive ? "preview" : exact ? "exact" : "fast";
-  statsLabel.textContent = `${structures} structures${childCount > 0 ? ` / ${childCount} child islands` : ""} | ${quality} ${engine} ${lastRenderElapsedMs} ms`;
+  const version=appliedProfile.target==='forge-1.20.1'?'1.20.1 · Forge':'1.21.1 · NeoForge';
+  document.getElementById("minecraftVersionStatus").textContent="Minecraft "+version;
+  statsLabel.textContent = mapSource.value === "biomes" ? appliedProfile.id==='vanilla'?"Minecraft "+version+" + WGE":(window.WgeProfiles?.profiles?.find(p=>p.id===appliedProfile.id)?.name||appliedProfile.id)+" + WGE" : "Island mask";
 }
 
 function drawOverlays(width, height) {
-  if (thresholdToggle.checked) drawThresholds(width, height);
+
   if (gridToggle.checked) drawGrid(width, height);
   drawAxes(width, height);
   if (labelsToggle.checked) drawLabels(width, height);
@@ -794,20 +560,6 @@ function drawAxes(width, height) {
   ctx.stroke();
 }
 
-function drawThresholds(width, height) {
-  const stride = pointer.down ? 18 : 10;
-  for (let y = 0; y < height; y += stride) {
-    for (let x = 0; x < width; x += stride) {
-      const world = screenToWorld(x, y, width, height);
-      const value = sampleMask(world.x, world.z);
-      if (Math.abs(value - BEACH_START_MASK) < 0.012 || Math.abs(value - LAND_MASK) < 0.012) {
-        ctx.fillStyle = value < LAND_MASK ? "rgba(243,221,142,0.46)" : "rgba(255,255,255,0.30)";
-        ctx.fillRect(x, y, stride, stride);
-      }
-    }
-  }
-}
-
 function drawLabels(width, height) {
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.textBaseline = "top";
@@ -830,7 +582,7 @@ function renderIslandList() {
   islandList.innerHTML = "";
   const items = compiled.sourceSummaries || compiled;
   if (!items.length) {
-    islandList.textContent = "No islands";
+    islandList.textContent = appliedPaintText ? "Painted map" : "No islands";
     return;
   }
   for (const island of items) {
@@ -851,7 +603,7 @@ function renderIslandList() {
 
 function fitToIslands() {
   const items = compiled.sourceSummaries || compiled;
-  if (!items.length) {
+  if (!items.length && !appliedPaintBounds) {
     view = { x: 0, z: 0, blocksPerPixel: 8 };
     requestRender();
     return;
@@ -867,6 +619,7 @@ function fitToIslands() {
     maxX = Math.max(maxX, island.centerX + radius);
     maxZ = Math.max(maxZ, island.centerZ + radius);
   }
+  if(appliedPaintBounds){minX=Math.min(minX,appliedPaintBounds.minX);minZ=Math.min(minZ,appliedPaintBounds.minZ);maxX=Math.max(maxX,appliedPaintBounds.maxX);maxZ=Math.max(maxZ,appliedPaintBounds.maxZ);}
   const rect = canvas.getBoundingClientRect();
   view.x = (minX + maxX) / 2;
   view.z = (minZ + maxZ) / 2;
@@ -875,11 +628,11 @@ function fitToIslands() {
 }
 
 function downloadConfig() {
-  const blob = new Blob([jsonInput.value], { type: "application/json" });
+  const blob = new Blob([appliedConfigText], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "continents.json";
+  link.download = WgeDocument.filename(config.name||'Islands');
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -907,49 +660,6 @@ function worldToScreen(x, z, width, height) {
   };
 }
 
-function parseSeed(value) {
-  const trimmed = String(value || "0").trim();
-  if (/^-?\d+$/.test(trimmed)) return BigInt(trimmed);
-  return stableStringSeed(trimmed);
-}
-
-function finiteNumber(value, path) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) throw new Error(`${path} must be a number`);
-  return number;
-}
-
-function positiveNumber(value, fallback, path) {
-  if (value === undefined || value === null) return fallback;
-  const number = finiteNumber(value, path);
-  if (number <= 0) throw new Error(`${path} must be positive`);
-  return number;
-}
-
-function rangeNumber(value, fallback, min, max, path) {
-  if (value === undefined || value === null) return fallback;
-  const number = finiteNumber(value, path);
-  if (number < min || number > max) throw new Error(`${path} must be between ${min} and ${max}`);
-  return number;
-}
-
-function integerNumber(value, fallback, path) {
-  if (value === undefined || value === null) return fallback;
-  const number = finiteNumber(value, path);
-  if (number !== Math.round(number)) throw new Error(`${path} must be an integer`);
-  return number;
-}
-
-function positiveInteger(value, fallback, path) {
-  const number = integerNumber(value, fallback, path);
-  if (number <= 0) throw new Error(`${path} must be positive`);
-  return number;
-}
-
-function stringValue(value, fallback) {
-  return value === undefined || value === null ? fallback : String(value);
-}
-
 function gridStep(blocksPerPixel) {
   const target = blocksPerPixel * 110;
   const power = 10 ** Math.floor(Math.log10(target));
@@ -957,69 +667,6 @@ function gridStep(blocksPerPixel) {
   if (normalized < 2) return power;
   if (normalized < 5) return power * 2;
   return power * 5;
-}
-
-function mix(seed, value) {
-  let mixed = BigInt.asIntN(64, seed ^ value);
-  mixed = BigInt.asIntN(64, mixed ^ (BigInt.asUintN(64, mixed) >> 33n));
-  mixed = BigInt.asIntN(64, mixed * -49064778989728563n);
-  mixed = BigInt.asIntN(64, mixed ^ (BigInt.asUintN(64, mixed) >> 33n));
-  mixed = BigInt.asIntN(64, mixed * -4265267296055464877n);
-  mixed = BigInt.asIntN(64, mixed ^ (BigInt.asUintN(64, mixed) >> 33n));
-  return mixed;
-}
-
-function randomUnit(seed, salt) {
-  const mixed = mix(seed, salt * 0x9e3779b97f4a7c15n);
-  return Number(BigInt.asUintN(64, mixed) >> 11n) * 2 ** -53;
-}
-
-function stableStringSeed(value) {
-  let hash = 1125899906842597n;
-  for (let index = 0; index < value.length; index++) {
-    hash = BigInt.asIntN(64, 31n * hash + BigInt(value.charCodeAt(index)));
-  }
-  return hash;
-}
-
-function hash32(value) {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  hash ^= hash >>> 16;
-  hash = Math.imul(hash, 0x7feb352d);
-  hash ^= hash >>> 15;
-  hash = Math.imul(hash, 0x846ca68b);
-  hash ^= hash >>> 16;
-  return hash | 0;
-}
-
-function fastFloor(value) {
-  const floor = Math.trunc(value);
-  return value < floor ? floor - 1 : floor;
-}
-
-function smoothFraction(value) {
-  return value * value * value * (value * (value * 6 - 15) + 10);
-}
-
-function smoothstep(min, max, value) {
-  const x = clamp((value - min) / (max - min), 0, 1);
-  return x * x * (3 - 2 * x);
-}
-
-function superellipseDistance(x, z, power) {
-  return (Math.abs(x) ** power + Math.abs(z) ** power) ** (1 / power);
-}
-
-function lerp(start, end, delta) {
-  return start + (end - start) * delta;
-}
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
 }
 
 function setState(message, isError) {
@@ -1040,8 +687,20 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+window.WgePreview={
+  snapshot(){return {document:appliedConfigText,seed:appliedSeedText,view:{...view}};},
+  pause(){previewPaused=true;setState('editor',false);latestRenderSequence=++renderSequence;if(renderWorker)renderWorker.postMessage({id:latestRenderSequence,cancelOnly:true});else fallbackRenderer.cancel(latestRenderSequence);},
+  resume(nextView){previewPaused=false;if(nextView)view={...nextView};requestRender();},
+  applyPainted(result,nextView){appliedProfile=result.profile||{...window.WgeProfiles?.selection}||appliedProfile;documentSequence++;if(nextView)view={...nextView};applyingEditor=true;try{commitDocument(result.metadataText,result.seed,result.paintText,result.oceanPaintText,result.bounds);}finally{applyingEditor=false;}},
+};
 
 
 
 
 
+
+
+
+if(new URLSearchParams(location.search).has("profile") && typeof PerformanceObserver!=="undefined") {
+  try { new PerformanceObserver(list=>{for(const entry of list.getEntries())console.info(`WGE UI longtask ${entry.duration.toFixed(1)} ms`);}).observe({type:"longtask",buffered:true}); } catch {}
+}
