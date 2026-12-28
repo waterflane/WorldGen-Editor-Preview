@@ -44,7 +44,26 @@
   - Both `.wge.json` and `.json` files can be placed directly into `config/worldgen_editor/presets/` in Minecraft.
   - Local edits are auto-saved in browser IndexedDB (**Restore local draft**).
 
-## Start the Java Preview
+## Portable Windows App (`.exe`)
+
+Download **`WorldGen-Editor-Preview-0.4.0-windows-x64-portable.zip`** from Releases, extract it anywhere, and launch **`WorldGen Editor Preview.exe`**.
+
+- No Java, Node.js, or Gradle installation is required — Java 21 is bundled inside the app.
+- **`Map canvas`** and project editing work completely offline right away.
+- On the first switch to **`Biomes (Java)`** for **Minecraft 1.21.1** or **1.20.1**, the launcher downloads the official server jar and mappings directly from Mojang, verifies checksums, caches them locally in `cache/`, and starts the preview server automatically. Subsequent launches work offline.
+- A compact controller window and system tray icon let you reopen the browser tab, hide to the tray, or stop the server cleanly.
+
+### Build the Portable `.exe` Yourself
+
+From this repository (with the mod checkouts beside it, plus JDK 21 and JDK 17 installed):
+
+```powershell
+.\build-portable.ps1
+```
+
+Or double-click `build-portable.cmd`. Output is written to `dist/WorldGen Editor Preview/` and `dist/WorldGen-Editor-Preview-0.4.0-windows-x64-portable.zip`.
+
+## Start the Java Preview (Developer Mode)
 
 Keep this repository beside the mod checkout (`WorldGen Editor` / `WorldGen Editor NeoForge`), with **Java 21+** installed (and **Java 17+** if preparing the `1.20.1 Forge` target as well):
 
